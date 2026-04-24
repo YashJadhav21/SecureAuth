@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SecureAuth SDK Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-elements">
+        <div class="glow glow-1"></div>
+        <div class="glow glow-2"></div>
+    </div>
+
+    <div class="container">
+        <!-- Notification Area -->
+        <div id="notification" class="notification hidden">
+            <span id="notif-message"></span>
+        </div>
+
+        <header>
+            <div class="logo">
+                <div class="shield-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                </div>
+                <h1>SecureAuth <span>SDK</span></h1>
+            </div>
+            <p class="subtitle">Next-gen PASETO authentication engine.</p>
+        </header>
+
+        <!-- Auth Section (Login/Register) -->
+        <main id="auth-section" class="card fade-in">
+            <div class="tabs">
+                <button class="tab active" data-target="login">Login</button>
+                <button class="tab" data-target="register">Register</button>
+            </div>
+
+            <div class="form-container active" id="login-form">
+                <form id="login">
+                    <div class="input-group">
+                        <label for="login-email">Email Address</label>
+                        <input type="email" id="login-email" placeholder="alice@example.com" required>
+                        <span class="error-msg" id="login-email-error"></span>
+                    </div>
+                    <div class="input-group">
+                        <label for="login-password">Password</label>
+                        <input type="password" id="login-password" placeholder="••••••••" required>
+                        <span class="error-msg" id="login-password-error"></span>
+                    </div>
+                    <button type="submit" class="btn primary-btn">
+                        <span class="btn-text">Authenticate</span>
+                        <div class="loader hidden"></div>
+                    </button>
+                </form>
+            </div>
+
+            <div class="form-container" id="register-form">
+                <form id="register">
+                    <div class="input-group">
+                        <label for="reg-email">Email Address</label>
+                        <input type="email" id="reg-email" placeholder="alice@example.com" required>
+                        <span class="error-msg" id="reg-email-error"></span>
+                    </div>
+                    <div class="input-group">
+                        <label for="reg-password">Password (min 8 chars)</label>
+                        <input type="password" id="reg-password" placeholder="••••••••" required>
+                        <span class="error-msg" id="reg-password-error"></span>
+                    </div>
+                    <button type="submit" class="btn primary-btn">
+                        <span class="btn-text">Create Account</span>
+                        <div class="loader hidden"></div>
+                    </button>
+                </form>
+            </div>
+        </main>
+
+        <!-- Dashboard Section (Protected) -->
+        <main id="dashboard-section" class="card hidden">
+            <div class="dashboard-header">
+                <h2>Welcome, <span id="user-email" class="highlight">User</span></h2>
+                <button id="logout-btn" class="btn secondary-btn">Logout</button>
+            </div>
+
+            <div class="token-display">
+                <h3>PASETO v4.public Access Token</h3>
+                <div class="code-block">
+                    <code id="access-token-display">v4.public.eyJ...</code>
+                    <button id="copy-token" class="icon-btn" title="Copy Token">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    </button>
+                </div>
+                <p class="token-info">Valid for 15 minutes. Refresh token stored securely in HttpOnly cookie.</p>
+            </div>
+
+            <div class="actions-grid">
+                <button id="fetch-profile-btn" class="btn action-btn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    Fetch Protected Profile
+                </button>
+                <button id="refresh-token-btn" class="btn action-btn outline">
+                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                    Force Token Refresh
+                </button>
+                <button id="logout-all-btn" class="btn action-btn danger-outline">
+                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+                    Revoke All Sessions
+                </button>
+            </div>
+
+            <div id="api-response" class="api-response hidden">
+                <div class="response-header">
+                    <span class="status-badge" id="response-status">200 OK</span>
+                    <span class="endpoint-name" id="response-endpoint">/api/profile</span>
+                </div>
+                <pre><code id="response-body"></code></pre>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

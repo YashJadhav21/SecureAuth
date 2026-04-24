@@ -21,6 +21,8 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SecureAuth } from '@secureauth/server';
 import { createAuthRoutes } from './routes/auth.js';
 import { createProtectedRoutes } from './routes/protected.js';
@@ -29,6 +31,7 @@ import { createProtectedRoutes } from './routes/protected.js';
 
 const PORT = parseInt(process.env['PORT'] ?? '3000', 10);
 const IS_PRODUCTION = process.env['NODE_ENV'] === 'production';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const keys = SecureAuth.generateKeys();
 
@@ -117,9 +120,12 @@ app.use('/auth', auth.router());
 // Protected API routes: GET /api/profile, GET /api/health, GET /api/secret
 app.use('/api', createProtectedRoutes(auth));
 
-// ── Root Endpoint ─────────────────────────────────────────────────────────────
+// ── Root Endpoint & Static Files ──────────────────────────────────────────────
 
-app.get('/', (_req, res) => {
+// Serve static frontend files from 'public' directory
+app.use(express.static(path.join(__dirname, '../public')));
+
+app.get('/api-info', (_req, res) => {
   res.json({
     name: 'SecureAuth Example App',
     version: '0.1.0',
