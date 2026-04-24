@@ -22,6 +22,7 @@ import { buildPayload } from '../paseto/payload.js';
 import { generateEd25519KeyPair } from '../paseto/keygen.js';
 import { RedisStore } from '../redis/store.js';
 import { RevocationService } from '../redis/revocation.js';
+import { authLimiter } from '../middleware/rateLimit.js';
 import { DeviceFingerprint } from '../fingerprint/device.js';
 import { nowPlusSeconds, sha256 } from '@secureauth/core';
 import type { AuthContext } from '@secureauth/core';
@@ -55,12 +56,26 @@ function createTestApp() {
     });
   });
 
+  // Add a route with rate limiting to test rate limit headers
+  const limiter = authLimiter(store);
+  app.get('/rate-limited', limiter, (req, res) => {
+    res.json({ ok: true });
+  });
+
   return app;
 }
 
 const app = createTestApp();
 
+beforeEach(async () => {
+  // Clear the rate limit key before each test so rate limit tests are isolated
+  await store.delete('ratelimit:auth:::ffff:127.0.0.1');
+  await store.delete('ratelimit:auth:127.0.0.1');
+});
+
 afterAll(async () => {
+  await store.delete('ratelimit:auth:::ffff:127.0.0.1');
+  await store.delete('ratelimit:auth:127.0.0.1');
   await store.disconnect();
 });
 
@@ -183,5 +198,27 @@ describe('Verify Middleware', () => {
       .expect(401);
 
     expect(res.body.error.code).toBe('MISSING_TOKEN');
+  });
+
+  it('Verify X-RateLimit-* headers are present on non-limited requests', async () => {
+    const res = await request(app)
+      .get('/rate-limited')
+      .expect(200);
+
+    expect(res.headers['x-ratelimit-limit']).toBeDefined();
+    expect(res.headers['x-ratelimit-remaining']).toBeDefined();
+    expect(res.headers['x-ratelimit-reset']).toBeDefined();
+  });
+
+  it('Verify 429 is returned after exceeding auth limit', async () => {
+    // max is 5 for authLimiter
+    for (let i = 0; i < 5; i++) {
+      await request(app).get('/rate-limited').expect(200);
+    }
+    const res = await request(app)
+      .get('/rate-limited')
+      .expect(429);
+
+    expect(res.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
   });
 });

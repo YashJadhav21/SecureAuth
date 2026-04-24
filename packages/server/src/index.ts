@@ -36,6 +36,30 @@ export type { BindingMode } from './fingerprint/index.js';
 
 // ── Middleware ────────────────────────────────────────────────────────────────
 export { createVerifyMiddleware } from './middleware/index.js';
+export {
+  createRateLimiter,
+  authLimiter,
+  refreshLimiter,
+  apiLimiter,
+} from './middleware/index.js';
+export type { RateLimitConfig } from './middleware/index.js';
+
+// ── Validation ────────────────────────────────────────────────────────────────
+export { validateBody, validateParams } from './validation/middleware.js';
+export {
+  RegisterBodySchema,
+  LoginBodySchema,
+  UsernameSchema,
+  PasswordSchema,
+  EmailSchema,
+  IdParamSchema,
+} from './validation/schemas.js';
+export type { RegisterBody, LoginBody } from './validation/schemas.js';
+
+// ── Logger ────────────────────────────────────────────────────────────────────
+export { logSecurityEvent, logInfo, logError } from './logger.js';
+export type { SecurityEvent, SecurityEventType } from './logger.js';
+
 
 // ── Re-export Core Types & Errors ────────────────────────────────────────────
 // Consumers of @secureauth/server should not need to install @secureauth/core

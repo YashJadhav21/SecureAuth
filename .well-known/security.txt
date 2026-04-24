@@ -1,0 +1,4 @@
+Contact: mailto:secureauth-security@proton.me
+Expires: 2027-01-01T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://github.com/YashJadhav21/SecureAuth/blob/main/SECURITY.md

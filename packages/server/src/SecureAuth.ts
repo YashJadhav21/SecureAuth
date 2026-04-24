@@ -49,8 +49,16 @@ import { RedisStore, KEYS } from './redis/store.js';
 import { RevocationService } from './redis/revocation.js';
 import { RefreshTokenService } from './redis/refresh.js';
 import { createVerifyMiddleware } from './middleware/verify.js';
+import {
+  createRateLimiter,
+  authLimiter,
+  refreshLimiter,
+  apiLimiter,
+  type RateLimitConfig,
+} from './middleware/rateLimit.js';
 import { DeviceFingerprint } from './fingerprint/device.js';
 import type { BindingMode } from './fingerprint/device.js';
+import { logSecurityEvent, logError } from './logger.js';
 
 /** Default access token TTL: 15 minutes */
 const DEFAULT_TOKEN_TTL = 900;
@@ -71,6 +79,24 @@ export class SecureAuth {
   private readonly tokenTTL: number;
   private readonly refreshTTL: number;
 
+  /**
+   * Pre-configured rate limiters bound to this SDK instance's Redis store.
+   *
+   * Usage:
+   * ```typescript
+   * router.post('/login', auth.limiters.auth(), loginHandler);
+   * router.post('/refresh', auth.limiters.refresh(), refreshHandler);
+   * router.get('/api/data', auth.limiters.api(), dataHandler);
+   * router.post('/custom', auth.limiters.custom({ windowMs: 60_000, max: 10, action: 'custom' }), handler);
+   * ```
+   */
+  readonly limiters: {
+    auth: () => RequestHandler;
+    refresh: () => RequestHandler;
+    api: () => RequestHandler;
+    custom: (config: RateLimitConfig) => RequestHandler;
+  };
+
   constructor(config: SecureAuthConfig) {
     // Load Ed25519 keys from hex-encoded DER strings
     this.privateKey = loadPrivateKey(config.keys.private);
@@ -88,6 +114,14 @@ export class SecureAuth {
       this.store,
       this.refreshTTL,
     );
+
+    // Wire up pre-configured rate limiters bound to this store instance
+    this.limiters = {
+      auth: () => authLimiter(this.store),
+      refresh: () => refreshLimiter(this.store),
+      api: () => apiLimiter(this.store),
+      custom: (cfg: RateLimitConfig) => createRateLimiter(this.store, cfg),
+    };
   }
 
   /**
@@ -133,6 +167,13 @@ export class SecureAuth {
         JSON.stringify({ jti: payload.jti, expiresAt: payload.exp }),
       );
 
+      logSecurityEvent({
+        type: 'token_issued',
+        userId,
+        jti: payload.jti,
+        timestamp: new Date().toISOString(),
+      });
+
       return {
         accessToken,
         refreshToken,
@@ -140,7 +181,7 @@ export class SecureAuth {
         refreshTokenExpiresAt: nowPlusSeconds(this.refreshTTL),
       };
     } catch (error: unknown) {
-      console.error('[SecureAuth] Failed to issue tokens:', error);
+      logError('[SecureAuth] Failed to issue tokens', error, { userId });
       throw error;
     }
   }
@@ -234,7 +275,7 @@ export class SecureAuth {
         accessTokenExpiresAt: payload.exp,
       };
     } catch (error: unknown) {
-      console.error('[SecureAuth] Token refresh failed:', error);
+      logError('[SecureAuth] Token refresh failed', error);
       throw error;
     }
   }
@@ -274,10 +315,17 @@ export class SecureAuth {
         await this.refreshTokenService.revoke(refreshToken);
       }
 
+      logSecurityEvent({
+        type: 'token_revoked',
+        userId: authContext.sub,
+        jti: authContext.jti,
+        timestamp: new Date().toISOString(),
+      });
+
       // Clear the refresh token cookie
       this.clearRefreshCookie(res);
     } catch (error: unknown) {
-      console.error('[SecureAuth] Logout failed:', error);
+      logError('[SecureAuth] Logout failed', error);
       throw error;
     }
   }
@@ -325,10 +373,16 @@ export class SecureAuth {
       // 2. Revoke all refresh tokens (also clears sessions set)
       await this.refreshTokenService.revokeAll(userId);
 
+      logSecurityEvent({
+        type: 'token_revoked_all',
+        userId,
+        timestamp: new Date().toISOString(),
+      });
+
       // 3. Clear the current device's refresh token cookie
       this.clearRefreshCookie(res);
     } catch (error: unknown) {
-      console.error('[SecureAuth] Logout all failed:', error);
+      logError('[SecureAuth] Logout all failed', error);
       throw error;
     }
   }
@@ -368,7 +422,7 @@ export class SecureAuth {
       // Revoke all refresh tokens and clear sessions set
       await this.refreshTokenService.revokeAll(userId);
     } catch (error: unknown) {
-      console.error('[SecureAuth] User revocation failed:', error);
+      logError('[SecureAuth] User revocation failed', error, { userId });
       throw error;
     }
   }
@@ -402,7 +456,7 @@ export class SecureAuth {
     const verifyMiddleware = this.verify();
 
     // POST /refresh — rotate refresh token and get new access token
-    router.post('/refresh', async (req: Request, res: Response): Promise<void> => {
+    router.post('/refresh', refreshLimiter(this.store), async (req: Request, res: Response): Promise<void> => {
       try {
         const result = await this.refresh(req, res);
         res.json(result);
@@ -413,7 +467,7 @@ export class SecureAuth {
           });
           return;
         }
-        console.error('[SecureAuth] /refresh error:', error);
+        logError('[SecureAuth] /refresh error', error);
         res.status(500).json({
           error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
         });
@@ -421,30 +475,40 @@ export class SecureAuth {
     });
 
     // POST /logout — revoke current session
-    router.post('/logout', verifyMiddleware, async (req: Request, res: Response): Promise<void> => {
-      try {
-        await this.logout(req, res);
-        res.json({ success: true });
-      } catch (error: unknown) {
-        console.error('[SecureAuth] /logout error:', error);
-        res.status(500).json({
-          error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
-        });
-      }
-    });
+    router.post(
+      '/logout',
+      authLimiter(this.store),
+      verifyMiddleware,
+      async (req: Request, res: Response): Promise<void> => {
+        try {
+          await this.logout(req, res);
+          res.json({ success: true });
+        } catch (error: unknown) {
+          logError('[SecureAuth] /logout error', error);
+          res.status(500).json({
+            error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+          });
+        }
+      },
+    );
 
     // POST /logout/all — revoke all sessions for the user
-    router.post('/logout/all', verifyMiddleware, async (req: Request, res: Response): Promise<void> => {
-      try {
-        await this.logoutAll(req, res);
-        res.json({ success: true });
-      } catch (error: unknown) {
-        console.error('[SecureAuth] /logout/all error:', error);
-        res.status(500).json({
-          error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
-        });
-      }
-    });
+    router.post(
+      '/logout/all',
+      authLimiter(this.store),
+      verifyMiddleware,
+      async (req: Request, res: Response): Promise<void> => {
+        try {
+          await this.logoutAll(req, res);
+          res.json({ success: true });
+        } catch (error: unknown) {
+          logError('[SecureAuth] /logout/all error', error);
+          res.status(500).json({
+            error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+          });
+        }
+      },
+    );
 
     // GET /sessions — list active sessions for the current user
     router.get('/sessions', verifyMiddleware, async (req: Request, res: Response): Promise<void> => {
@@ -469,7 +533,7 @@ export class SecureAuth {
 
         res.json({ sessions });
       } catch (error: unknown) {
-        console.error('[SecureAuth] /sessions error:', error);
+        logError('[SecureAuth] /sessions error', error);
         res.status(500).json({
           error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
         });

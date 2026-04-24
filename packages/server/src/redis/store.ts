@@ -25,9 +25,9 @@ export const KEYS = {
   userSessions: (userId: string): string => `sessions:${userId}`,
   /** WebAuthn challenge (future use — Layer 2). TTL = 5 minutes. */
   challenge: (userId: string): string => `challenge:${userId}`,
-  /** Rate limiting counter per IP + action. TTL = 15 minutes. */
-  rateLimit: (ip: string, action: string): string =>
-    `ratelimit:${ip}:${action}`,
+  /** Rate limiting sorted set per IP + action. TTL = window size. */
+  rateLimit: (action: string, ip: string): string =>
+    `ratelimit:${action}:${ip}`,
 } as const;
 
 /**
@@ -135,6 +135,56 @@ export class RedisStore {
   /** Removes a member from a Redis set. */
   async srem(key: string, member: string): Promise<void> {
     await this.client.srem(key, member);
+  }
+
+  // ─── Sorted Set Operations ───────────────────────────────────────────────
+  // Used by the sliding-window rate limiter.
+
+  /**
+   * Adds a member with a numeric score to a sorted set.
+   * Scores are typically Unix timestamps in milliseconds.
+   */
+  async zadd(key: string, score: number, member: string): Promise<void> {
+    await this.client.zadd(key, score, member);
+  }
+
+  /**
+   * Returns the number of members in a sorted set.
+   * O(1) operation.
+   */
+  async zcard(key: string): Promise<number> {
+    return this.client.zcard(key);
+  }
+
+  /**
+   * Removes members from a sorted set whose scores fall within [min, max].
+   * Used to evict expired entries from the sliding window.
+   */
+  async zremrangebyscore(
+    key: string,
+    min: number | '-inf',
+    max: number | '+inf',
+  ): Promise<void> {
+    await this.client.zremrangebyscore(key, min, max);
+  }
+
+  /**
+   * Sets a TTL (in seconds) on a key.
+   * Returns true if the TTL was set, false if the key does not exist.
+   */
+  async expire(key: string, ttlSeconds: number): Promise<boolean> {
+    const result = await this.client.expire(key, ttlSeconds);
+    return result === 1;
+  }
+
+  /**
+   * Returns all keys matching the given glob pattern.
+   *
+   * ⚠️ ONLY use in tests or admin tooling. NEVER use KEYS in production
+   * code on large databases — it blocks the Redis event loop.
+   */
+  async keys(pattern: string): Promise<string[]> {
+    return this.client.keys(pattern);
   }
 
   // ─── Connection Management ──────────────────────────────────────────────
