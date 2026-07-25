@@ -31,6 +31,8 @@ export interface RefreshTokenRecord {
   userId: string;
   /** SHA-256 of user-agent (+ ip in strict mode). Ties token to device. */
   deviceId: string;
+  /** User roles (e.g. ["user", "admin"]). Preserved across refreshes. */
+  roles: string[];
   /** When the refresh token was issued — ISO 8601. */
   issuedAt: string;
   /** When the refresh token expires — ISO 8601. */
@@ -96,6 +98,50 @@ export interface SecureAuthConfig {
    * Default: "ua-only"
    */
   bindingMode?: 'strict' | 'ua-only' | 'none';
+  /**
+   * Behavior when Redis is unreachable during token revocation checks.
+   *
+   *   - "fail-open":   (Default) If Redis is down, allow the request through.
+   *                    The PASETO signature and expiry are still verified
+   *                    cryptographically. Only the Redis revocation check is skipped.
+   *                    Best for availability-critical applications.
+   *
+   *   - "fail-closed": If Redis is down, reject the request with HTTP 503.
+   *                    Ensures revoked tokens cannot be used even during a Redis outage.
+   *                    Best for high-security/financial applications.
+   *
+   * Default: "fail-open"
+   */
+  onRedisError?: 'fail-open' | 'fail-closed';
+  /**
+   * Refresh token grace period in seconds.
+   *
+   * When a refresh token is rotated, the old token remains valid for this
+   * many seconds. This prevents legitimate multi-tab usage from causing
+   * accidental logouts when multiple tabs try to refresh simultaneously.
+   *
+   * Default: 30 seconds.
+   */
+  refreshGracePeriod?: number;
+  /**
+   * Cookie configuration overrides for the refresh token cookie.
+   *
+   * Defaults:
+   *   - sameSite: 'strict'
+   *   - secure: true in production, false otherwise
+   *   - path: '/'
+   *   - domain: undefined (browser defaults to current domain)
+   */
+  cookieOptions?: {
+    /** SameSite attribute. Default: 'strict'. Use 'lax' for cross-subdomain SPAs. */
+    sameSite?: 'strict' | 'lax' | 'none';
+    /** Secure flag. Default: true in production. */
+    secure?: boolean;
+    /** Cookie domain. Default: undefined (browser uses current domain). */
+    domain?: string;
+    /** Cookie path. Default: '/'. */
+    path?: string;
+  };
 }
 
 // ─── Express Module Augmentation ────────────────────────────────────────────

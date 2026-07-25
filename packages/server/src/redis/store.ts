@@ -11,6 +11,9 @@
  */
 
 import { Redis } from 'ioredis';
+import type { RedisOptions } from 'ioredis';
+// @ts-ignore
+import RedisMock from 'ioredis-mock';
 
 // ─── Key Naming Conventions ─────────────────────────────────────────────────
 // All Redis keys follow a namespaced pattern to avoid collisions.
@@ -21,8 +24,32 @@ export const KEYS = {
   revokedToken: (jti: string): string => `revoked:${jti}`,
   /** Refresh token record. Key = sha256(rawToken). TTL = refresh token lifetime. */
   refreshToken: (tokenHash: string): string => `refresh:${tokenHash}`,
-  /** Set of active session JTIs for a user. Used for "logout all devices". */
-  userSessions: (userId: string): string => `sessions:${userId}`,
+  /**
+   * Set of active access token JTIs for a user.
+   * Members are JSON strings: { jti, expiresAt }.
+   * Used for "logout all devices" and session listing.
+   */
+  accessSessions: (userId: string): string => `sessions:${userId}:access`,
+  /**
+   * Set of active refresh token hashes for a user.
+   * Members are SHA-256 hex strings of raw refresh tokens.
+   * Used for "logout all devices" to revoke all refresh tokens.
+   */
+  refreshSessions: (userId: string): string => `sessions:${userId}:refresh`,
+  /**
+   * Superseded refresh token grace mapping.
+   * Key = sha256(oldRawToken), Value = newRawToken.
+   * TTL = grace period (default 30s).
+   *
+   * When a refresh token is rotated, the old hash is not deleted immediately.
+   * Instead, it maps to the replacement token for a short grace period. If
+   * a parallel tab presents the old token during this window, it receives
+   * the already-issued replacement instead of a 401 error.
+   *
+   * After the TTL expires, the old token is fully dead. This preserves
+   * replay attack protection while preventing multi-tab logout.
+   */
+  superseded: (oldHash: string): string => `superseded:${oldHash}`,
   /** WebAuthn challenge (future use — Layer 2). TTL = 5 minutes. */
   challenge: (userId: string): string => `challenge:${userId}`,
   /** Rate limiting sorted set per IP + action. TTL = window size. */
@@ -44,16 +71,20 @@ export const KEYS = {
 export class RedisStore {
   private readonly client: Redis;
 
-  constructor(url: string) {
-    this.client = new Redis(url, {
-      // Don't throw on connection error — let the caller handle it
-      maxRetriesPerRequest: 3,
-      retryStrategy(times: number): number | null {
-        // Exponential backoff up to 3 seconds, then stop retrying
-        if (times > 10) return null;
-        return Math.min(times * 200, 3000);
-      },
-    });
+  constructor(redisUrl: string) {
+    if (process.env['NODE_ENV'] === 'test') {
+      this.client = new RedisMock();
+    } else {
+      const options: RedisOptions = {
+        maxRetriesPerRequest: 3,
+        enableOfflineQueue: false, // Fail fast if Redis is down
+        retryStrategy(times) {
+          if (times > 3) return null; // Stop retrying after 3 attempts
+          return Math.min(times * 100, 3000);
+        },
+      };
+      this.client = new Redis(redisUrl, options);
+    }
   }
 
   // ─── Core String Operations ─────────────────────────────────────────────
@@ -120,21 +151,22 @@ export class RedisStore {
   }
 
   // ─── Set Operations ─────────────────────────────────────────────────────
-  // Used for tracking "sessions per user" (which JTIs belong to which user).
 
-  /** Adds a member to a Redis set. */
-  async sadd(key: string, member: string): Promise<void> {
-    await this.client.sadd(key, member);
+  /** Adds one or more members to a set. */
+  async sadd(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return;
+    await this.client.sadd(key, ...members);
   }
 
-  /** Returns all members of a Redis set. */
+  /** Removes one or more members from a set. */
+  async srem(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return;
+    await this.client.srem(key, ...members);
+  }
+
+  /** Returns all members of a set. */
   async smembers(key: string): Promise<string[]> {
     return this.client.smembers(key);
-  }
-
-  /** Removes a member from a Redis set. */
-  async srem(key: string, member: string): Promise<void> {
-    await this.client.srem(key, member);
   }
 
   // ─── Sorted Set Operations ───────────────────────────────────────────────
@@ -146,6 +178,17 @@ export class RedisStore {
    */
   async zadd(key: string, score: number, member: string): Promise<void> {
     await this.client.zadd(key, score, member);
+  }
+
+  /** Removes one or more members from a sorted set. */
+  async zrem(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return;
+    await this.client.zrem(key, ...members);
+  }
+
+  /** Returns members from a sorted set by index range. */
+  async zrange(key: string, start: number, stop: number): Promise<string[]> {
+    return this.client.zrange(key, start, stop);
   }
 
   /**
@@ -187,11 +230,40 @@ export class RedisStore {
     return this.client.keys(pattern);
   }
 
+  // ─── Lua Script Execution ───────────────────────────────────────────────
+  // Used for atomic operations that require multiple Redis commands to execute
+  // as a single uninterruptible unit (e.g., sliding window rate limiting).
+
+  /**
+   * Executes a Redis Lua script atomically.
+   *
+   * All commands in the script execute as a single atomic operation —
+   * no other Redis command can interleave between them. This eliminates
+   * race conditions that arise from multi-command sequences.
+   *
+   * @param script - The Lua script source code.
+   * @param keys - The KEYS array (Redis keys the script accesses).
+   * @param args - The ARGV array (additional arguments).
+   * @returns The script's return value.
+   */
+  async eval(
+    script: string,
+    keys: string[],
+    args: (string | number)[],
+  ): Promise<unknown> {
+    return this.client.eval(
+      script,
+      keys.length,
+      ...keys,
+      ...args.map(String),
+    );
+  }
+
   // ─── Connection Management ──────────────────────────────────────────────
 
   /** Gracefully disconnects from Redis. */
   async disconnect(): Promise<void> {
-    await this.client.quit();
+    this.client.disconnect();
   }
 
   /**
@@ -205,5 +277,23 @@ export class RedisStore {
     } catch {
       return false;
     }
+  }
+
+  // ─── Hash Operations ────────────────────────────────────────────────────
+
+  /** Sets a field in a hash to a value. */
+  async hset(key: string, field: string, value: string): Promise<void> {
+    await this.client.hset(key, field, value);
+  }
+
+  /** Gets all fields and values of a hash. */
+  async hgetall(key: string): Promise<Record<string, string>> {
+    return this.client.hgetall(key);
+  }
+
+  /** Removes one or more fields from a hash. */
+  async hdel(key: string, ...fields: string[]): Promise<void> {
+    if (fields.length === 0) return;
+    await this.client.hdel(key, ...fields);
   }
 }

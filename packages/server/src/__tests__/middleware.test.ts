@@ -13,7 +13,7 @@
  *   - Fingerprint mismatch → 401 FINGERPRINT_MISMATCH
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { createVerifyMiddleware } from '../middleware/verify.js';
@@ -220,5 +220,58 @@ describe('Verify Middleware', () => {
       .expect(429);
 
     expect(res.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
+
+  describe('Redis Failure Strategies', () => {
+    let originalIsRevoked: typeof revocationService.isRevoked;
+
+    beforeEach(() => {
+      // Mock isRevoked to simulate a Redis failure
+      originalIsRevoked = revocationService.isRevoked.bind(revocationService);
+      revocationService.isRevoked = async () => {
+        throw new Error('Redis connection lost');
+      };
+    });
+
+    afterEach(() => {
+      // Restore the original method
+      revocationService.isRevoked = originalIsRevoked;
+    });
+
+    it('fail-open (default) → allows request through when Redis is down', async () => {
+      // We need an app configured with fail-open
+      const failOpenApp = express();
+      failOpenApp.get('/protected', createVerifyMiddleware(publicKey, revocationService, 'ua-only', 'fail-open'), (req, res) => {
+        res.json({ sub: (req as any).auth.sub });
+      });
+
+      const { token } = await createValidToken('user_fail_open');
+
+      const res = await request(failOpenApp)
+        .get('/protected')
+        .set('Authorization', `Bearer ${token}`)
+        .set('User-Agent', TEST_UA)
+        .expect(200);
+
+      expect(res.body.sub).toBe('user_fail_open');
+    });
+
+    it('fail-closed → returns 503 SERVICE_UNAVAILABLE when Redis is down', async () => {
+      // We need an app configured with fail-closed
+      const failClosedApp = express();
+      failClosedApp.get('/protected', createVerifyMiddleware(publicKey, revocationService, 'ua-only', 'fail-closed'), (req, res) => {
+        res.json({ sub: (req as any).auth.sub });
+      });
+
+      const { token } = await createValidToken('user_fail_closed');
+
+      const res = await request(failClosedApp)
+        .get('/protected')
+        .set('Authorization', `Bearer ${token}`)
+        .set('User-Agent', TEST_UA)
+        .expect(503);
+
+      expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
+    });
   });
 });

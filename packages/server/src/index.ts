@@ -79,6 +79,7 @@ export {
   TokenInvalidError,
   FingerprintMismatchError,
   RefreshTokenInvalidError,
+  RedisUnavailableError,
   generateId,
   sha256,
   randomHex,

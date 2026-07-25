@@ -23,6 +23,8 @@ export {
   TokenInvalidError,
   FingerprintMismatchError,
   RefreshTokenInvalidError,
+  RedisUnavailableError,
+  KeyLoadingError,
 } from './errors.js';
 
 // Utilities

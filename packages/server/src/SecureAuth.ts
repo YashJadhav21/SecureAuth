@@ -30,7 +30,7 @@
  */
 
 import type { KeyObject } from 'node:crypto';
-import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { Router, type Request, type Response, type RequestHandler, type CookieOptions } from 'express';
 import type {
   SecureAuthConfig,
   TokenPair,
@@ -78,6 +78,13 @@ export class SecureAuth {
   private readonly bindingMode: BindingMode;
   private readonly tokenTTL: number;
   private readonly refreshTTL: number;
+  private readonly onRedisError: 'fail-open' | 'fail-closed';
+  private readonly cookieConfig: {
+    sameSite: 'strict' | 'lax' | 'none';
+    secure?: boolean;
+    domain?: string;
+    path: string;
+  };
 
   /**
    * Pre-configured rate limiters bound to this SDK instance's Redis store.
@@ -109,10 +116,20 @@ export class SecureAuth {
     this.tokenTTL = config.tokenTTL ?? DEFAULT_TOKEN_TTL;
     this.refreshTTL = config.refreshTTL ?? DEFAULT_REFRESH_TTL;
     this.bindingMode = config.bindingMode ?? DEFAULT_BINDING_MODE;
+    this.onRedisError = config.onRedisError ?? 'fail-open';
+
+    // Cookie configuration with secure defaults
+    this.cookieConfig = {
+      sameSite: config.cookieOptions?.sameSite ?? 'strict',
+      secure: config.cookieOptions?.secure,
+      domain: config.cookieOptions?.domain,
+      path: config.cookieOptions?.path ?? '/',
+    };
 
     this.refreshTokenService = new RefreshTokenService(
       this.store,
       this.refreshTTL,
+      config.refreshGracePeriod,
     );
 
     // Wire up pre-configured rate limiters bound to this store instance
@@ -131,15 +148,21 @@ export class SecureAuth {
    * WebAuthn verification, etc.). The SDK does not handle identity verification —
    * it only handles what happens AFTER you know who the user is.
    *
+   * If `res` is provided, the refresh token is automatically set as an httpOnly
+   * cookie using the SDK's canonical cookie configuration. This eliminates the
+   * need for callers to manually call `res.cookie()` with the correct options.
+   *
    * @param userId - The user's ID (will become the 'sub' claim).
    * @param roles - User's roles, default ["user"].
    * @param req - Express request (used to compute device fingerprint).
+   * @param res - Optional Express response. If provided, sets the refresh token cookie.
    * @returns TokenPair with accessToken, refreshToken, and expiry times.
    */
   async issueTokens(
     userId: string,
     roles: string[],
     req: Request,
+    res?: Response,
   ): Promise<TokenPair> {
     try {
       // Compute device fingerprint from the current request
@@ -158,13 +181,14 @@ export class SecureAuth {
       const refreshToken = await this.refreshTokenService.issue(
         userId,
         deviceId,
+        roles,
       );
 
-      // Track this access token's jti in the user's sessions set
-      // This enables "logout all devices" and session listing
-      await this.store.sadd(
-        KEYS.userSessions(userId),
-        JSON.stringify({ jti: payload.jti, expiresAt: payload.exp }),
+      // Track new session in the access sessions hash (jti -> expiresAt)
+      await this.store.hset(
+        KEYS.accessSessions(userId),
+        payload.jti,
+        payload.exp,
       );
 
       logSecurityEvent({
@@ -174,12 +198,21 @@ export class SecureAuth {
         timestamp: new Date().toISOString(),
       });
 
-      return {
+      const tokenPair: TokenPair = {
         accessToken,
         refreshToken,
         accessTokenExpiresAt: payload.exp,
         refreshTokenExpiresAt: nowPlusSeconds(this.refreshTTL),
       };
+
+      // If Response is provided, automatically set the refresh token cookie
+      // using the SDK's canonical configuration. This prevents callers from
+      // needing to duplicate the cookie config.
+      if (res) {
+        this.setRefreshCookie(res, refreshToken);
+      }
+
+      return tokenPair;
     } catch (error: unknown) {
       logError('[SecureAuth] Failed to issue tokens', error, { userId });
       throw error;
@@ -202,11 +235,13 @@ export class SecureAuth {
    *
    * Usage: app.get('/api/protected', auth.verify(), (req, res) => { ... })
    */
-  verify(): RequestHandler {
+  verify(ignoreExpiration: boolean = false): RequestHandler {
     return createVerifyMiddleware(
       this.publicKey,
       this.revocationService,
       this.bindingMode,
+      this.onRedisError,
+      ignoreExpiration,
     );
   }
 
@@ -216,6 +251,12 @@ export class SecureAuth {
    * Reads the refresh token from req.cookies['secureauth_refresh'].
    * Sets the new refresh token cookie on the response.
    * Returns the new access token.
+   *
+   * Grace Window Behavior:
+   *   If the old token was already rotated by another browser tab (within the
+   *   grace period), this method detects the superseded mapping and returns
+   *   the already-issued replacement token. This prevents legitimate multi-tab
+   *   usage from causing accidental logouts.
    *
    * @param req - Express request (must have cookie-parser middleware).
    * @param res - Express response (for setting the new refresh token cookie).
@@ -235,39 +276,61 @@ export class SecureAuth {
         throw new RefreshTokenInvalidError();
       }
 
-      // Verify and look up the old refresh token
-      const record = await this.refreshTokenService.verify(oldRawToken);
-
-      // Compute current device ID and verify it matches
+      // Compute current device ID for verification
       const deviceId = this.computeDeviceId(req);
 
-      // Rotate: delete old token, issue new one
-      const newRefreshToken = await this.refreshTokenService.rotate(
-        oldRawToken,
-        record.userId,
-        deviceId,
-      );
+      let record: import('@secureauth/core').RefreshTokenRecord;
+      let newRefreshToken: string;
+
+      try {
+        // Verify and look up the old refresh token
+        record = await this.refreshTokenService.verify(oldRawToken);
+
+        // Rotate: delete old token, issue new one, record superseded mapping.
+        // Pass the already-verified record to avoid a second Redis lookup.
+        newRefreshToken = await this.refreshTokenService.rotate(
+          oldRawToken,
+          record,
+          deviceId,
+        );
+      } catch (verifyError: unknown) {
+        // If the old token is not found, it may have been rotated by another tab.
+        // Check the superseded grace window mapping.
+        if (verifyError instanceof RefreshTokenInvalidError) {
+          const supersededToken = await this.refreshTokenService.resolveSuperseded(oldRawToken);
+
+          if (supersededToken !== null) {
+            // The old token was recently rotated. Verify the replacement token
+            // to get the user's record (needed for access token issuance).
+            record = await this.refreshTokenService.verify(supersededToken);
+            newRefreshToken = supersededToken;
+          } else {
+            // No superseded mapping — this is a genuine invalid/expired/replayed token
+            throw verifyError;
+          }
+        } else {
+          throw verifyError;
+        }
+      }
 
       // Issue a new access token
       const fp = DeviceFingerprint.compute(req, this.bindingMode);
       const payload = buildPayload(
         record.userId,
         fp,
-        ['user'], // Roles are re-fetched from the original user context
+        record.roles, // Preserve existing roles from the refresh token record
         this.tokenTTL,
       );
       const accessToken = await signToken(payload, this.privateKey);
 
-      // Track new session
-      await this.store.sadd(
-        KEYS.userSessions(record.userId),
-        JSON.stringify({ jti: payload.jti, expiresAt: payload.exp }),
+      // Track new session in the access sessions hash (jti -> expiresAt)
+      await this.store.hset(
+        KEYS.accessSessions(record.userId),
+        payload.jti,
+        payload.exp,
       );
 
       // Set the new refresh token as an httpOnly cookie
-      // SECURITY: httpOnly prevents JavaScript from reading the cookie (XSS protection).
-      // SameSite=Strict prevents the cookie from being sent in cross-site requests (CSRF).
-      // Secure ensures the cookie is only sent over HTTPS in production.
       this.setRefreshCookie(res, newRefreshToken);
 
       return {
@@ -305,7 +368,7 @@ export class SecureAuth {
       const decoded = decodeTokenUnsafe(token);
       const expiry = decoded.exp ?? nowPlusSeconds(this.tokenTTL);
 
-      await this.revocationService.revoke(authContext.jti, expiry);
+      await this.revokeCurrentSession(authContext.sub, authContext.jti, expiry);
 
       // Revoke the refresh token from the cookie
       const cookies = req.cookies as Record<string, string> | undefined;
@@ -348,29 +411,10 @@ export class SecureAuth {
 
       const userId = authContext.sub;
 
-      // Get all active session data for this user
-      const sessionMembers = await this.store.smembers(
-        KEYS.userSessions(userId),
-      );
+      // 1. Revoke all access tokens (also clears the access sessions set)
+      await this.revokeAccessSessions(userId);
 
-      // Parse session entries that are JSON (access token tracking)
-      // and revoke each access token
-      const sessions: Array<{ jti: string; expiresAt: string }> = [];
-      for (const member of sessionMembers) {
-        try {
-          const parsed = JSON.parse(member) as { jti: string; expiresAt: string };
-          if (parsed.jti && parsed.expiresAt) {
-            sessions.push(parsed);
-          }
-        } catch {
-          // Skip non-JSON entries (refresh token hashes)
-        }
-      }
-
-      // 1. Revoke all access tokens
-      await this.revocationService.revokeAll(userId, sessions);
-
-      // 2. Revoke all refresh tokens (also clears sessions set)
+      // 2. Revoke all refresh tokens (also clears the refresh sessions set)
       await this.refreshTokenService.revokeAll(userId);
 
       logSecurityEvent({
@@ -398,28 +442,10 @@ export class SecureAuth {
    */
   async revokeUser(userId: string): Promise<void> {
     try {
-      // Get all active session data
-      const sessionMembers = await this.store.smembers(
-        KEYS.userSessions(userId),
-      );
+      // Revoke all access tokens (also clears the access sessions set)
+      await this.revokeAccessSessions(userId);
 
-      // Parse and revoke access tokens
-      const sessions: Array<{ jti: string; expiresAt: string }> = [];
-      for (const member of sessionMembers) {
-        try {
-          const parsed = JSON.parse(member) as { jti: string; expiresAt: string };
-          if (parsed.jti && parsed.expiresAt) {
-            sessions.push(parsed);
-          }
-        } catch {
-          // Skip non-JSON entries (refresh token hashes)
-        }
-      }
-
-      // Revoke all access tokens
-      await this.revocationService.revokeAll(userId, sessions);
-
-      // Revoke all refresh tokens and clear sessions set
+      // Revoke all refresh tokens (also clears the refresh sessions set)
       await this.refreshTokenService.revokeAll(userId);
     } catch (error: unknown) {
       logError('[SecureAuth] User revocation failed', error, { userId });
@@ -454,6 +480,9 @@ export class SecureAuth {
   router(): Router {
     const router = Router();
     const verifyMiddleware = this.verify();
+    
+    // Logout needs to permit expired access tokens so users aren't deadlocked
+    const logoutVerifyMiddleware = this.verify(true);
 
     // POST /refresh — rotate refresh token and get new access token
     router.post('/refresh', refreshLimiter(this.store), async (req: Request, res: Response): Promise<void> => {
@@ -478,7 +507,7 @@ export class SecureAuth {
     router.post(
       '/logout',
       authLimiter(this.store),
-      verifyMiddleware,
+      logoutVerifyMiddleware,
       async (req: Request, res: Response): Promise<void> => {
         try {
           await this.logout(req, res);
@@ -496,7 +525,7 @@ export class SecureAuth {
     router.post(
       '/logout/all',
       authLimiter(this.store),
-      verifyMiddleware,
+      logoutVerifyMiddleware,
       async (req: Request, res: Response): Promise<void> => {
         try {
           await this.logoutAll(req, res);
@@ -514,22 +543,12 @@ export class SecureAuth {
     router.get('/sessions', verifyMiddleware, async (req: Request, res: Response): Promise<void> => {
       try {
         const authContext = req.auth as AuthContext;
-        const members = await this.store.smembers(
-          KEYS.userSessions(authContext.sub),
-        );
 
-        // Parse session entries
-        const sessions: Array<{ jti: string; expiresAt: string }> = [];
-        for (const member of members) {
-          try {
-            const parsed = JSON.parse(member) as { jti: string; expiresAt: string };
-            if (parsed.jti && parsed.expiresAt) {
-              sessions.push(parsed);
-            }
-          } catch {
-            // Skip non-JSON entries
-          }
-        }
+        // Prune expired entries before returning results
+        await this.pruneExpiredSessions(authContext.sub);
+
+        // Read only active access sessions (refresh tokens are never exposed)
+        const sessions = await this.getAccessSessions(authContext.sub);
 
         res.json({ sessions });
       } catch (error: unknown) {
@@ -551,6 +570,44 @@ export class SecureAuth {
     return this.store.ping();
   }
 
+  // ─── Public Helpers ─────────────────────────────────────────────────────
+
+  /**
+   * Sets the refresh token as an httpOnly cookie on the response.
+   *
+   * Use this method instead of manually calling `res.cookie()` to ensure
+   * the cookie configuration is consistent across your app. Manually
+   * duplicating cookie options is a common source of security bugs
+   * (e.g., forgetting `httpOnly` or `sameSite`).
+   *
+   * SECURITY RATIONALE:
+   *   - httpOnly: JavaScript cannot read the cookie (prevents XSS token theft)
+   *   - sameSite 'strict': Cookie not sent on cross-origin requests (prevents CSRF)
+   *   - secure: Cookie only sent over HTTPS (prevents eavesdropping)
+   *     Set to false in development to allow localhost testing over HTTP.
+   *   - path '/': Cookie sent on all routes (needed for /auth/refresh)
+   *
+   * @param res - Express response to set the cookie on.
+   * @param rawToken - The raw refresh token string (from `issueTokens().refreshToken`).
+   */
+  setRefreshCookie(res: Response, rawToken: string): void {
+    res.cookie(REFRESH_COOKIE_NAME, rawToken, this.getRefreshCookieOptions());
+  }
+
+  /**
+   * Clears the refresh token cookie from the response.
+   *
+   * @param res - Express response to clear the cookie from.
+   */
+  clearRefreshCookie(res: Response): void {
+    res.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: process.env['NODE_ENV'] === 'production',
+      path: '/',
+    });
+  }
+
   // ─── Private Helpers ────────────────────────────────────────────────────
 
   /**
@@ -562,32 +619,81 @@ export class SecureAuth {
   }
 
   /**
-   * Sets the refresh token as an httpOnly cookie on the response.
-   *
-   * SECURITY RATIONALE:
-   *   - httpOnly: JavaScript cannot read the cookie (prevents XSS token theft)
-   *   - sameSite 'strict': Cookie not sent on cross-origin requests (prevents CSRF)
-   *   - secure: Cookie only sent over HTTPS (prevents eavesdropping)
-   *     Set to false in development to allow localhost testing over HTTP.
-   *   - path '/': Cookie sent on all routes (needed for /auth/refresh)
+   * Returns the canonical cookie options for the refresh token.
+   * Centralized here so `setRefreshCookie()` and internal cookie-setting
+   * paths use the exact same configuration.
    */
-  private setRefreshCookie(res: Response, rawToken: string): void {
-    res.cookie(REFRESH_COOKIE_NAME, rawToken, {
+  private getRefreshCookieOptions(): CookieOptions {
+    return {
       httpOnly: true,
-      sameSite: 'strict',
-      secure: process.env['NODE_ENV'] === 'production',
-      path: '/',
+      sameSite: this.cookieConfig.sameSite,
+      secure: this.cookieConfig.secure ?? process.env['NODE_ENV'] === 'production',
+      domain: this.cookieConfig.domain,
+      path: this.cookieConfig.path,
       maxAge: this.refreshTTL * 1000, // Express expects milliseconds
-    });
+    };
   }
 
-  /** Clears the refresh token cookie. */
-  private clearRefreshCookie(res: Response): void {
-    res.clearCookie(REFRESH_COOKIE_NAME, {
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: process.env['NODE_ENV'] === 'production',
-      path: '/',
-    });
+  /**
+   * Retrieves all access session JTIs and their expiration times for a user.
+   */
+  private async getAccessSessions(
+    userId: string,
+  ): Promise<Array<{ jti: string; expiresAt: string }>> {
+    const fields = await this.store.hgetall(KEYS.accessSessions(userId));
+    return Object.entries(fields).map(([jti, expiresAt]) => ({
+      jti,
+      expiresAt,
+    }));
+  }
+
+  /**
+   * Revokes all active access tokens for a given user.
+   */
+  private async revokeAccessSessions(userId: string): Promise<void> {
+    const sessions = await this.getAccessSessions(userId);
+
+    const revokePromises = sessions.map(({ jti, expiresAt }) =>
+      this.revocationService.revoke(jti, expiresAt),
+    );
+
+    await Promise.all(revokePromises);
+    await this.store.delete(KEYS.accessSessions(userId));
+  }
+
+  /**
+   * Revokes the current access token and cleans up its session tracking.
+   */
+  private async revokeCurrentSession(
+    userId: string,
+    jti: string,
+    expiresAt: string,
+  ): Promise<void> {
+    await this.revocationService.revoke(jti, expiresAt);
+    await this.store.hdel(KEYS.accessSessions(userId), jti);
+  }
+
+  /**
+   * Periodic maintenance: scans access sessions for a user and removes
+   * those that have already expired.
+   */
+  private async pruneExpiredSessions(userId: string): Promise<void> {
+    try {
+      const sessions = await this.getAccessSessions(userId);
+      const now = Date.now();
+      const expiredJtis: string[] = [];
+
+      for (const { jti, expiresAt } of sessions) {
+        if (now > new Date(expiresAt).getTime()) {
+          expiredJtis.push(jti);
+        }
+      }
+
+      if (expiredJtis.length > 0) {
+        await this.store.hdel(KEYS.accessSessions(userId), ...expiredJtis);
+      }
+    } catch (error) {
+      logError('[SecureAuth] Error pruning expired sessions', error);
+    }
   }
 }

@@ -73,3 +73,30 @@ export class RefreshTokenInvalidError extends SecureAuthError {
     this.name = 'RefreshTokenInvalidError';
   }
 }
+
+/**
+ * Thrown when Redis is unavailable and the SDK is configured with
+ * `onRedisError: 'fail-closed'`. In fail-open mode (default),
+ * this error is never thrown — the request proceeds without the
+ * Redis revocation check.
+ */
+export class RedisUnavailableError extends SecureAuthError {
+  constructor() {
+    super(
+      'Service temporarily unavailable — authentication state cannot be verified',
+      'SERVICE_UNAVAILABLE',
+    );
+    this.name = 'RedisUnavailableError';
+  }
+}
+
+/**
+ * Thrown synchronously at server startup when Ed25519 keys fail to load.
+ * Represents a developer misconfiguration, not a client authentication failure.
+ */
+export class KeyLoadingError extends SecureAuthError {
+  constructor(message: string) {
+    super(message, 'KEY_LOADING_ERROR');
+    this.name = 'KeyLoadingError';
+  }
+}

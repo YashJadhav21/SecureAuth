@@ -1,21 +1,29 @@
 /**
- * Redis-Backed Sliding Window Rate Limiter
+ * Redis-Backed Sliding Window Rate Limiter (Atomic Lua Script)
  *
- * Uses Redis Sorted Sets to implement a precise sliding window algorithm.
- * This is NOT express-rate-limit — it does not use in-memory storage.
- * All state lives in Redis, so it works correctly across multiple server instances.
+ * Uses a Redis Lua script to implement a precise sliding window algorithm
+ * in a single atomic operation. This is NOT express-rate-limit — it does
+ * not use in-memory storage. All state lives in Redis, so it works correctly
+ * across multiple server instances.
  *
- * Algorithm (per request):
+ * Atomic Algorithm (executed as a single Redis Lua script per request):
  *   Key:    ratelimit:{action}:{ip}
  *   Type:   Redis Sorted Set
  *   Score:  Unix timestamp in milliseconds (Date.now())
  *   Member: unique request ID (nanoid)
  *
  *   1. ZREMRANGEBYSCORE key 0 (now - windowMs)   → evict old entries
- *   2. ZCARD key                                  → count current window
- *   3. If count >= limit: reject with 429
+ *   2. current = ZCARD key                        → count current window
+ *   3. If current >= limit:  return -1 (rejected)
  *   4. ZADD key now requestId                     → record this request
  *   5. EXPIRE key windowSeconds                   → auto-cleanup the key
+ *   6. return current + 1                         → new count (accepted)
+ *
+ * Why a Lua script instead of separate commands?
+ *   Without atomicity, concurrent requests can all read count=0 before any
+ *   ZADD executes, allowing a burst of N requests to bypass a limit of 5.
+ *   The Lua script guarantees that ZCARD and ZADD execute as an uninterruptible
+ *   atomic unit — no other command can interleave between them.
  *
  * Why sorted sets over INCR+TTL (fixed window)?
  *   A fixed window allows a burst of 2× the limit at the boundary of two windows.
@@ -42,7 +50,50 @@ export interface RateLimitConfig {
 }
 
 /**
- * Creates a rate limiting middleware using Redis sorted sets.
+ * Lua script for atomic sliding window rate limiting.
+ *
+ * KEYS[1] = the rate limit sorted set key
+ * ARGV[1] = windowStart (now - windowMs) — entries older than this are evicted
+ * ARGV[2] = max allowed requests
+ * ARGV[3] = now (current timestamp in ms) — used as the sorted set score
+ * ARGV[4] = requestId (unique member for this request)
+ * ARGV[5] = windowSeconds (TTL for the sorted set key)
+ *
+ * Returns:
+ *   -1 if the request is rejected (over limit)
+ *   current count (>= 1) if the request is accepted
+ */
+const SLIDING_WINDOW_LUA = `
+local key = KEYS[1]
+local windowStart = tonumber(ARGV[1])
+local maxRequests = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local requestId = ARGV[4]
+local windowSeconds = tonumber(ARGV[5])
+
+-- Step 1: Remove entries outside the current window
+redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
+
+-- Step 2: Count remaining entries in window
+local current = redis.call('ZCARD', key)
+
+-- Step 3: Reject if over limit
+if current >= maxRequests then
+  return -1
+end
+
+-- Step 4: Record this request
+redis.call('ZADD', key, now, requestId)
+
+-- Step 5: Reset TTL on the key
+redis.call('EXPIRE', key, windowSeconds)
+
+-- Return the new count (1-indexed: first request returns 1)
+return current + 1
+`;
+
+/**
+ * Creates a rate limiting middleware using an atomic Redis Lua script.
  *
  * On limit exceeded returns HTTP 429:
  * {
@@ -73,33 +124,34 @@ export function createRateLimiter(
     const key = KEYS.rateLimit(config.action, ip);
     const now = Date.now();
     const windowStart = now - config.windowMs;
+    const requestId = generateId();
+    const resetAt = Math.ceil((now + config.windowMs) / 1000); // Unix seconds
 
     try {
-      // Step 1: Remove entries outside the current window
-      await store.zremrangebyscore(key, 0, windowStart);
+      // Execute the entire sliding window check + record as a single atomic operation.
+      // No other Redis command can interleave between the ZCARD and ZADD.
+      const result = await store.eval(
+        SLIDING_WINDOW_LUA,
+        [key],
+        [windowStart, config.max, now, requestId, windowSeconds],
+      );
 
-      // Step 2: Count remaining entries in window
-      const count = await store.zcard(key);
-      const remaining = Math.max(0, config.max - count - 1);
-      const resetAt = Math.ceil((now + config.windowMs) / 1000); // Unix seconds
+      const count = result as number;
 
-      // Set rate limit headers on every response (not just 429)
-      res.setHeader('X-RateLimit-Limit', config.max);
-      res.setHeader('X-RateLimit-Remaining', remaining);
-      res.setHeader('X-RateLimit-Reset', resetAt);
-
-      // Step 3: Reject if over limit
-      if (count >= config.max) {
+      if (count === -1) {
+        // Request rejected — over limit
         const retryAfter = Math.ceil(config.windowMs / 1000);
 
-        // Log the rate limit hit as a security event
         logSecurityEvent({
           type: 'rate_limit_hit',
           ip,
-          detail: `action=${config.action} count=${count} limit=${config.max}`,
+          detail: `action=${config.action} limit=${config.max}`,
           timestamp: new Date().toISOString(),
         });
 
+        res.setHeader('X-RateLimit-Limit', config.max);
+        res.setHeader('X-RateLimit-Remaining', 0);
+        res.setHeader('X-RateLimit-Reset', resetAt);
         res.setHeader('Retry-After', retryAfter);
         res.status(429).json({
           error: {
@@ -113,12 +165,12 @@ export function createRateLimiter(
         return;
       }
 
-      // Step 4: Record this request in the sorted set
-      const requestId = generateId();
-      await store.zadd(key, now, requestId);
+      // Request accepted — count is the new total (1-indexed)
+      const remaining = Math.max(0, config.max - count);
 
-      // Step 5: Reset TTL on the key so it auto-cleans up
-      await store.expire(key, windowSeconds);
+      res.setHeader('X-RateLimit-Limit', config.max);
+      res.setHeader('X-RateLimit-Remaining', remaining);
+      res.setHeader('X-RateLimit-Reset', resetAt);
 
       next();
     } catch (error: unknown) {

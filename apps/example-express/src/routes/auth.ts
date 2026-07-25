@@ -95,16 +95,9 @@ export function createAuthRoutes(auth: SecureAuth): Router {
         });
 
         // Issue tokens immediately upon registration
-        const tokens = await auth.issueTokens(user.id, user.roles, req);
-
-        // Set refresh token as httpOnly cookie
-        res.cookie('secureauth_refresh', tokens.refreshToken, {
-          httpOnly: true,
-          sameSite: 'strict',
-          secure: process.env['NODE_ENV'] === 'production',
-          path: '/',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        // Passing `res` to issueTokens() automatically sets the refresh
+        // token as an httpOnly cookie using the SDK's canonical config.
+        const tokens = await auth.issueTokens(user.id, user.roles, req, res);
 
         res.status(201).json({
           message: 'Registered successfully',
@@ -167,16 +160,9 @@ export function createAuthRoutes(auth: SecureAuth): Router {
         }
 
         // ─── Identity verified — issue tokens ─────────────────────────────
-        const tokens = await auth.issueTokens(user.id, user.roles, req);
-
-        // Set refresh token as httpOnly cookie
-        res.cookie('secureauth_refresh', tokens.refreshToken, {
-          httpOnly: true,
-          sameSite: 'strict',
-          secure: process.env['NODE_ENV'] === 'production',
-          path: '/',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        // Passing `res` to issueTokens() automatically sets the refresh
+        // token as an httpOnly cookie using the SDK's canonical config.
+        const tokens = await auth.issueTokens(user.id, user.roles, req, res);
 
         res.json({
           accessToken: tokens.accessToken,

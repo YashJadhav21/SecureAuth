@@ -14,22 +14,20 @@
  * On success: sets req.auth = { sub, jti, roles, fp } and calls next().
  * On failure: returns a JSON 401 response with a structured error object.
  *
- * ─── Fail-Open Policy on Redis Outage ──────────────────────────────────
- * If Redis is unreachable during the revocation check (step 5), the
- * middleware logs the error and ALLOWS the request through.
+ * ─── Redis Failure Strategy ─────────────────────────────────────────────
+ * The behavior when Redis is unreachable is configurable via the
+ * `onRedisError` option:
  *
- * TRADEOFF: This is a deliberate "fail open" design. The alternative
- * (fail closed) would cause ALL authenticated requests to fail during a
- * Redis outage, which is arguably worse than the small risk of a revoked
- * token being accepted for the remaining minutes of its TTL.
+ *   "fail-open" (default):
+ *     If Redis is unreachable during the revocation check (step 5), the
+ *     middleware logs the error and ALLOWS the request through.
+ *     The PASETO signature and expiry checks (steps 2-4) are cryptographic
+ *     and do not depend on Redis — they always execute.
  *
- * The PASETO signature and expiry checks (steps 2-3) are cryptographic
- * and do not depend on Redis — they always execute. So even during a
- * Redis outage, expired tokens and forged tokens are still rejected.
- *
- * For high-security environments that prefer fail-closed behavior,
- * the middleware could be subclassed or a config option could be added
- * in a future version.
+ *   "fail-closed":
+ *     If Redis is unreachable, the middleware returns HTTP 503. This ensures
+ *     revoked tokens cannot be used even during a Redis outage.
+ *     Best for high-security/financial environments.
  * ───────────────────────────────────────────────────────────────────────
  */
 
@@ -40,12 +38,17 @@ import {
   TokenInvalidError,
   TokenRevokedError,
   FingerprintMismatchError,
+  RedisUnavailableError,
+  SecureAuthError,
 } from '@secureauth/core';
 import type { RevocationService } from '../redis/revocation.js';
 import { verifyToken } from '../paseto/engine.js';
 import { DeviceFingerprint } from '../fingerprint/device.js';
 import type { BindingMode } from '../fingerprint/device.js';
 import { logSecurityEvent, logError } from '../logger.js';
+
+/** Redis failure behavior strategy. */
+export type RedisErrorStrategy = 'fail-open' | 'fail-closed';
 
 /** Structured error response format for authentication failures. */
 interface AuthErrorResponse {
@@ -61,11 +64,13 @@ interface AuthErrorResponse {
  * @param publicKey - Ed25519 public key for signature verification.
  * @param revocationService - Redis-backed revocation checker.
  * @param bindingMode - Device fingerprint binding mode.
+ * @param onRedisError - Redis failure strategy. Default: 'fail-open'.
+ * @param ignoreExpiration - If true, permits expired tokens (useful for logout). Default: false.
  * @returns Express RequestHandler middleware.
  *
  * @example
  * ```typescript
- * app.get('/api/protected', createVerifyMiddleware(pubKey, revocSvc, 'ua-only'), (req, res) => {
+ * app.get('/api/protected', createVerifyMiddleware(pubKey, revocSvc, 'ua-only', 'fail-open'), (req, res) => {
  *   res.json({ userId: req.auth.sub });
  * });
  * ```
@@ -74,6 +79,8 @@ export function createVerifyMiddleware(
   publicKey: KeyObject,
   revocationService: RevocationService,
   bindingMode: BindingMode,
+  onRedisError: RedisErrorStrategy = 'fail-open',
+  ignoreExpiration: boolean = false,
 ): RequestHandler {
   return async (
     req: Request,
@@ -99,7 +106,21 @@ export function createVerifyMiddleware(
       // ── Steps 2-4: Verify PASETO signature, expiry, nbf ────────────
       // The paseto library handles all of these automatically.
       // verifyToken() will throw TokenExpiredError or TokenInvalidError.
-      const payload = await verifyToken(token, publicKey);
+      let payload: import('@secureauth/core').TokenPayload;
+      
+      try {
+        payload = await verifyToken(token, publicKey);
+      } catch (error: unknown) {
+        if (ignoreExpiration && error instanceof TokenExpiredError) {
+          // If ignoring expiration, the signature is still guaranteed valid because
+          // TokenExpiredError is only thrown AFTER signature validation succeeds.
+          // We can safely extract the payload using the unsafe decoder.
+          const { decodeTokenUnsafe } = await import('../paseto/engine.js');
+          payload = decodeTokenUnsafe(token) as import('@secureauth/core').TokenPayload;
+        } else {
+          throw error;
+        }
+      }
 
       // ── Step 5: Check revocation list (Redis) ──────────────────────
       try {
@@ -116,16 +137,25 @@ export function createVerifyMiddleware(
           return;
         }
       } catch (redisError: unknown) {
-        // FAIL OPEN: Redis is down but the token is cryptographically valid.
-        // Log as a security event — this is critical to know about.
+        if (redisError instanceof SecureAuthError) {
+          // This is a known error (e.g., TokenRevokedError) — re-throw
+          throw redisError;
+        }
+
+        // Redis is unavailable — apply the configured strategy
         logSecurityEvent({
           type: 'redis_unavailable',
-          detail: `Revocation check skipped — fail-open: ${
+          detail: `Revocation check ${onRedisError}: ${
             redisError instanceof Error ? redisError.message : String(redisError)
           }`,
           timestamp: new Date().toISOString(),
         });
-        // Continue to step 6 — do not reject the request
+
+        if (onRedisError === 'fail-closed') {
+          // Reject the request — cannot verify revocation status
+          throw new RedisUnavailableError();
+        }
+        // fail-open: continue to step 6 — do not reject the request
       }
 
       // ── Step 6: Verify device fingerprint ──────────────────────────
@@ -179,6 +209,10 @@ export function createVerifyMiddleware(
           timestamp: new Date().toISOString(),
         });
         sendError(res, 401, error.code, error.message);
+        return;
+      }
+      if (error instanceof RedisUnavailableError) {
+        sendError(res, 503, error.code, error.message);
         return;
       }
 

@@ -72,10 +72,8 @@ export class RevocationService {
     );
     await Promise.all(revocationPromises);
 
-    // Clear the sessions set for this user so GET /auth/sessions
+    // Clear the access sessions set for this user so GET /auth/sessions
     // no longer returns stale entries after a full logout.
-    // Note: we use userId parameter here even though individual session
-    // cleanup is done above — this is the defensive cleanup step.
-    await this.store.delete(KEYS.userSessions(userId));
+    await this.store.delete(KEYS.accessSessions(userId));
   }
 }

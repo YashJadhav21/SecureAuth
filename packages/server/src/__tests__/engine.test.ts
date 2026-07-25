@@ -15,7 +15,12 @@ import {
 } from '../paseto/engine.js';
 import { buildPayload } from '../paseto/payload.js';
 import { generateEd25519KeyPair } from '../paseto/keygen.js';
-import { TokenExpiredError, TokenInvalidError } from '@secureauth/core';
+import {
+  TokenExpiredError,
+  TokenInvalidError,
+  KeyLoadingError,
+  type TokenPayload,
+} from '@secureauth/core';
 import { nowPlusSeconds, nowIso } from '@secureauth/core';
 
 // Generate a test key pair once for all tests
@@ -139,12 +144,12 @@ describe('PASETO Engine', () => {
       expect(decoded.sub).toBe('user_roundtrip');
     });
 
-    it('throws TokenInvalidError for an invalid hex string (private)', () => {
-      expect(() => loadPrivateKey('not-hex')).toThrow(TokenInvalidError);
+    it('throws KeyLoadingError for an invalid hex string (private)', () => {
+      expect(() => loadPrivateKey('not-hex')).toThrow(KeyLoadingError);
     });
 
-    it('throws TokenInvalidError for an invalid hex string (public)', () => {
-      expect(() => loadPublicKey('not-hex')).toThrow(TokenInvalidError);
+    it('throws KeyLoadingError for an invalid hex string (public)', () => {
+      expect(() => loadPublicKey('not-hex')).toThrow(KeyLoadingError);
     });
   });
 });

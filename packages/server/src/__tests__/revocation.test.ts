@@ -32,7 +32,7 @@ beforeEach(async () => {
     KEYS.revokedToken(`${testPrefix}_jti_3`),
     KEYS.revokedToken(`${testPrefix}_jti_all_1`),
     KEYS.revokedToken(`${testPrefix}_jti_all_2`),
-    KEYS.userSessions(`${testPrefix}_user_all`),
+    KEYS.accessSessions(`${testPrefix}_user_all`),
   ];
   for (const key of keys) {
     await store.delete(key);
@@ -109,8 +109,8 @@ describe('RevocationService', () => {
 
     it('clears the sessions set for the user', async () => {
       const userId = `${testPrefix}_user_all`;
-      // Pre-populate sessions set
-      await store.sadd(KEYS.userSessions(userId), 'some_data');
+      // Pre-populate sessions hash
+      await store.hset(KEYS.accessSessions(userId), 'jti_1', 'exp_1');
 
       const sessions = [
         { jti: `${testPrefix}_jti_all_1`, expiresAt: nowPlusSeconds(300) },
@@ -118,9 +118,9 @@ describe('RevocationService', () => {
 
       await service.revokeAll(userId, sessions);
 
-      // Sessions set should be cleared
-      const members = await store.smembers(KEYS.userSessions(userId));
-      expect(members).toHaveLength(0);
+      // Sessions hash should be cleared (meaning it no longer exists)
+      const fields = await store.hgetall(KEYS.accessSessions(userId));
+      expect(Object.keys(fields)).toHaveLength(0);
     });
   });
 });

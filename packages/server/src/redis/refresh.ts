@@ -11,6 +11,13 @@
  * 3. On every refresh, the old token is deleted and a new one is issued (rotation).
  *    This limits the damage window of a stolen refresh token.
  * 4. Refresh tokens are tied to a device via the deviceId field (sha256 of user-agent + ip).
+ * 5. Grace Window: When a token is rotated, the old token is not immediately deleted.
+ *    A `superseded:{oldHash}` key maps to the new raw token for a short configurable
+ *    TTL (default 30 seconds). If a parallel browser tab presents the old token
+ *    during this window, it receives the already-issued replacement token instead
+ *    of a 401 error. This prevents legitimate multi-tab usage from causing
+ *    accidental logouts while preserving full replay attack protection after
+ *    the grace window expires.
  */
 
 import {
@@ -24,11 +31,19 @@ import type { RefreshTokenRecord } from '@secureauth/core';
 import type { RedisStore } from './store.js';
 import { KEYS } from './store.js';
 
+/** Default grace period for superseded tokens: 30 seconds */
+const DEFAULT_GRACE_PERIOD_SECONDS = 30;
+
 export class RefreshTokenService {
+  private readonly gracePeriodSeconds: number;
+
   constructor(
     private readonly store: RedisStore,
     private readonly ttlSeconds: number,
-  ) {}
+    gracePeriodSeconds?: number,
+  ) {
+    this.gracePeriodSeconds = gracePeriodSeconds ?? DEFAULT_GRACE_PERIOD_SECONDS;
+  }
 
   /**
    * Issues a new refresh token.
@@ -42,7 +57,7 @@ export class RefreshTokenService {
    * @param deviceId - SHA-256 of user-agent + ip (ties refresh token to device).
    * @returns The raw refresh token string (send to client's httpOnly cookie, do not log).
    */
-  async issue(userId: string, deviceId: string): Promise<string> {
+  async issue(userId: string, deviceId: string, roles: string[]): Promise<string> {
     // Generate a cryptographically random 256-bit (32-byte) token
     const rawToken = randomHex(32);
 
@@ -50,11 +65,15 @@ export class RefreshTokenService {
     // SECURITY: Even if Redis is compromised, the attacker gets hashes, not usable tokens
     const tokenHash = sha256(rawToken);
 
+    const expiresAt = nowPlusSeconds(this.ttlSeconds);
+    const expiresAtDate = new Date(expiresAt).getTime();
+
     const record: RefreshTokenRecord = {
       userId,
       deviceId,
+      roles,
       issuedAt: nowIso(),
-      expiresAt: nowPlusSeconds(this.ttlSeconds),
+      expiresAt,
     };
 
     // Store the hashed token with metadata and TTL
@@ -65,8 +84,10 @@ export class RefreshTokenService {
     );
 
     // Track this refresh token hash in the user's session set
-    // Used by revokeAll() to find and delete all tokens for a user
-    await this.store.sadd(KEYS.userSessions(userId), tokenHash);
+    // using a Sorted Set (ZADD) with the expiration timestamp as the score.
+    // Used by revokeAll() to find and delete all tokens for a user,
+    // and easily pruned of expired entries.
+    await this.store.zadd(KEYS.refreshSessions(userId), expiresAtDate, tokenHash);
 
     return rawToken;
   }
@@ -108,42 +129,131 @@ export class RefreshTokenService {
   }
 
   /**
-   * Rotates a refresh token: verifies and deletes the old one, issues a new one.
+   * Rotates a refresh token with a grace window for parallel tab safety.
    *
-   * Called on every /auth/refresh request. If the old token is invalid,
-   * throws RefreshTokenInvalidError (do NOT issue a new token — this could
-   * be a replay attack with a stolen old token).
+   * On every /auth/refresh request:
+   *   1. Verify the old token is valid.
+   *   2. If the old token was already superseded (within grace period),
+   *      return the already-issued replacement token — never issue another.
+   *   3. Otherwise, delete the old token, issue a new one, and record
+   *      a `superseded:{oldHash}` → newRawToken mapping with a short TTL.
+   *
+   * SECURITY: Outside the grace window, the superseded key expires via Redis TTL.
+   * Replay attacks with old tokens after the grace window will fail with 401.
    *
    * @param oldRawToken - The current refresh token from the cookie.
-   * @param userId - Must match the record stored in Redis.
+   * @param verifiedRecord - The already-verified RefreshTokenRecord from verify().
    * @param deviceId - Must match the record stored in Redis.
    * @returns New raw refresh token to replace the old cookie.
-   * @throws {RefreshTokenInvalidError} If old token is invalid or userId/deviceId mismatch.
+   * @throws {RefreshTokenInvalidError} If old token is invalid or deviceId mismatch.
    */
   async rotate(
     oldRawToken: string,
-    userId: string,
+    verifiedRecord: RefreshTokenRecord,
     deviceId: string,
   ): Promise<string> {
-    // Verify the old token first
-    const record = await this.verify(oldRawToken);
+    const oldHash = sha256(oldRawToken);
 
-    // Ensure the user and device match
-    if (record.userId !== userId || record.deviceId !== deviceId) {
+    // Ensure the device matches
+    if (verifiedRecord.deviceId !== deviceId) {
       throw new RefreshTokenInvalidError();
     }
 
-    // Delete the old token
-    const oldHash = sha256(oldRawToken);
-    await this.store.delete(KEYS.refreshToken(oldHash));
-    await this.store.srem(KEYS.userSessions(userId), oldHash);
+    // Generate the replacement token ahead of time
+    const newRawToken = randomHex(32);
+    const newHash = sha256(newRawToken);
+    
+    const expiresAtStr = nowPlusSeconds(this.ttlSeconds);
+    const expiresAtMs = new Date(expiresAtStr).getTime();
 
-    // Issue a new token
-    return this.issue(userId, deviceId);
+    const newRecord: RefreshTokenRecord = {
+      userId: verifiedRecord.userId,
+      deviceId,
+      roles: verifiedRecord.roles,
+      issuedAt: nowIso(),
+      expiresAt: expiresAtStr,
+    };
+
+    const newRecordJson = JSON.stringify(newRecord);
+
+    const ROTATE_LUA = `
+local supersededKey = KEYS[1]
+local oldTokenKey = KEYS[2]
+local refreshSessionsKey = KEYS[3]
+local newTokenKey = KEYS[4]
+
+local oldHash = ARGV[1]
+local newRawToken = ARGV[2]
+local gracePeriod = tonumber(ARGV[3])
+local newHash = ARGV[4]
+local newRecordJson = ARGV[5]
+local ttlSeconds = tonumber(ARGV[6])
+local expiresAtMs = tonumber(ARGV[7])
+
+-- Check if it's already superseded
+local existingSuperseded = redis.call('GET', supersededKey)
+if existingSuperseded then
+  return existingSuperseded
+end
+
+-- It's not superseded, so perform rotation atomically
+redis.call('DEL', oldTokenKey)
+redis.call('ZREM', refreshSessionsKey, oldHash)
+redis.call('SET', supersededKey, newRawToken, 'EX', gracePeriod)
+
+-- Issue new token
+redis.call('SET', newTokenKey, newRecordJson, 'EX', ttlSeconds)
+redis.call('ZADD', refreshSessionsKey, expiresAtMs, newHash)
+
+return newRawToken
+`;
+
+    // Execute atomic check-and-set using Lua
+    const result = await this.store.eval(
+      ROTATE_LUA,
+      [
+        KEYS.superseded(oldHash),
+        KEYS.refreshToken(oldHash),
+        KEYS.refreshSessions(verifiedRecord.userId),
+        KEYS.refreshToken(newHash)
+      ],
+      [
+        oldHash,
+        newRawToken,
+        this.gracePeriodSeconds,
+        newHash,
+        newRecordJson,
+        this.ttlSeconds,
+        expiresAtMs
+      ]
+    );
+
+    return result as string;
+  }
+
+  /**
+   * Attempts to resolve a superseded token.
+   *
+   * When verify() throws because the old token record is gone (already rotated),
+   * the caller should check if a superseded mapping exists. If so, the token
+   * was recently rotated by another tab and the replacement can be returned.
+   *
+   * @param rawToken - The old raw token that failed verification.
+   * @returns The replacement raw token, or null if not in grace period.
+   */
+  async resolveSuperseded(rawToken: string): Promise<string | null> {
+    if (!rawToken || rawToken.length === 0) {
+      return null;
+    }
+
+    const oldHash = sha256(rawToken);
+    return this.store.get(KEYS.superseded(oldHash));
   }
 
   /**
    * Revokes a specific refresh token. Called on single-device logout.
+   *
+   * Also cleans up any superseded mapping for this token.
    *
    * @param rawToken - The raw token from the cookie.
    */
@@ -157,9 +267,12 @@ export class RefreshTokenService {
 
     await this.store.delete(KEYS.refreshToken(tokenHash));
 
+    // Clean up any superseded mapping that points from this hash
+    await this.store.delete(KEYS.superseded(tokenHash));
+
     // Remove from user's session set if we found the record
     if (record !== null) {
-      await this.store.srem(KEYS.userSessions(record.userId), tokenHash);
+      await this.store.zrem(KEYS.refreshSessions(record.userId), tokenHash);
     }
   }
 
@@ -167,22 +280,28 @@ export class RefreshTokenService {
    * Revokes ALL refresh tokens for a user. Called on "logout all devices".
    *
    * Reads all refresh token hashes from the user's sessions set,
-   * deletes each one, then clears the sessions set itself.
+   * deletes each one along with any superseded mappings,
+   * then clears the sessions set itself.
    *
    * @param userId - The user ID whose tokens should all be revoked.
    */
   async revokeAll(userId: string): Promise<void> {
-    const tokenHashes = await this.store.smembers(
-      KEYS.userSessions(userId),
-    );
+    const sessionKey = KEYS.refreshSessions(userId);
 
-    // Delete each refresh token record
-    const deletePromises = tokenHashes.map((hash) =>
+    // Prune expired sessions first
+    await this.store.zremrangebyscore(sessionKey, 0, Date.now());
+
+    // Get remaining active sessions
+    const tokenHashes = await this.store.zrange(sessionKey, 0, -1);
+
+    // Delete each refresh token record and its superseded mapping
+    const deletePromises = tokenHashes.flatMap((hash) => [
       this.store.delete(KEYS.refreshToken(hash)),
-    );
+      this.store.delete(KEYS.superseded(hash)),
+    ]);
     await Promise.all(deletePromises);
 
-    // Clear the sessions set — prevents stale entries in GET /auth/sessions
-    await this.store.delete(KEYS.userSessions(userId));
+    // Clear the refresh sessions set
+    await this.store.delete(sessionKey);
   }
 }

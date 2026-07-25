@@ -17,7 +17,7 @@
 import { V4 } from 'paseto';
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import type { TokenPayload } from '@secureauth/core';
-import { TokenExpiredError, TokenInvalidError } from '@secureauth/core';
+import { TokenExpiredError, TokenInvalidError, KeyLoadingError } from '@secureauth/core';
 import { validatePayload } from './payload.js';
 
 /**
@@ -169,7 +169,7 @@ export function loadPrivateKey(hexKey: string): KeyObject {
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Unknown key error';
-    throw new TokenInvalidError(
+    throw new KeyLoadingError(
       `Failed to load private key: ${message}`,
     );
   }
@@ -196,7 +196,7 @@ export function loadPublicKey(hexKey: string): KeyObject {
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Unknown key error';
-    throw new TokenInvalidError(
+    throw new KeyLoadingError(
       `Failed to load public key: ${message}`,
     );
   }

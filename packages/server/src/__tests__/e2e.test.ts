@@ -48,15 +48,9 @@ app.use(cookieParser());
 app.post('/auth/login', async (req, res) => {
   try {
     const { userId, roles } = req.body as { userId: string; roles: string[] };
-    const tokens = await auth.issueTokens(userId, roles ?? ['user'], req);
 
-    // Set refresh token cookie (like the real SDK would)
-    res.cookie('secureauth_refresh', tokens.refreshToken, {
-      httpOnly: true,
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 3600 * 1000,
-    });
+    // Pass `res` so the SDK sets the refresh token cookie automatically
+    const tokens = await auth.issueTokens(userId, roles ?? ['user'], req, res);
 
     res.json({
       accessToken: tokens.accessToken,
