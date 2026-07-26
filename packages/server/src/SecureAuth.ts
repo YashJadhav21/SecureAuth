@@ -42,7 +42,7 @@ import {
   sha256,
 } from '@secureauth/core';
 
-import { signToken, verifyToken, decodeTokenUnsafe, loadPrivateKey, loadPublicKey } from './paseto/engine.js';
+import { signToken, verifyToken, loadPrivateKey, loadPublicKey } from './paseto/engine.js';
 import { buildPayload } from './paseto/payload.js';
 import { generateEd25519KeyPair } from './paseto/keygen.js';
 import { RedisStore, KEYS } from './redis/store.js';
@@ -53,6 +53,7 @@ import {
   createRateLimiter,
   authLimiter,
   refreshLimiter,
+  logoutLimiter,
   apiLimiter,
   type RateLimitConfig,
 } from './middleware/rateLimit.js';
@@ -68,6 +69,8 @@ const DEFAULT_REFRESH_TTL = 604800;
 const DEFAULT_BINDING_MODE: BindingMode = 'ua-only';
 /** Cookie name for the refresh token */
 const REFRESH_COOKIE_NAME = 'secureauth_refresh';
+/** Buffer added to access-session hash TTL so Redis expires shortly after the last token. */
+const ACCESS_SESSION_TTL_BUFFER_SECONDS = 60;
 
 export class SecureAuth {
   private readonly privateKey: KeyObject;
@@ -185,11 +188,7 @@ export class SecureAuth {
       );
 
       // Track new session in the access sessions hash (jti -> expiresAt)
-      await this.store.hset(
-        KEYS.accessSessions(userId),
-        payload.jti,
-        payload.exp,
-      );
+      await this.trackAccessSession(userId, payload.jti, payload.exp);
 
       logSecurityEvent({
         type: 'token_issued',
@@ -324,11 +323,7 @@ export class SecureAuth {
       const accessToken = await signToken(payload, this.privateKey);
 
       // Track new session in the access sessions hash (jti -> expiresAt)
-      await this.store.hset(
-        KEYS.accessSessions(record.userId),
-        payload.jti,
-        payload.exp,
-      );
+      await this.trackAccessSession(record.userId, payload.jti, payload.exp);
 
       // Set the new refresh token as an httpOnly cookie
       this.setRefreshCookie(res, newRefreshToken);
@@ -362,13 +357,8 @@ export class SecureAuth {
         throw new Error('req.auth not set — verify() middleware must run first');
       }
 
-      // Revoke the access token by adding its jti to the revocation list
-      // We need the expiry to set the correct Redis TTL
-      const token = req.headers.authorization?.substring(7) ?? '';
-      const decoded = decodeTokenUnsafe(token);
-      const expiry = decoded.exp ?? nowPlusSeconds(this.tokenTTL);
-
-      await this.revokeCurrentSession(authContext.sub, authContext.jti, expiry);
+      // Revoke the access token by adding its jti to the revocation list.
+      await this.revokeCurrentSession(authContext.sub, authContext.jti, authContext.exp);
 
       // Revoke the refresh token from the cookie
       const cookies = req.cookies as Record<string, string> | undefined;
@@ -506,7 +496,7 @@ export class SecureAuth {
     // POST /logout — revoke current session
     router.post(
       '/logout',
-      authLimiter(this.store),
+      logoutLimiter(this.store),
       logoutVerifyMiddleware,
       async (req: Request, res: Response): Promise<void> => {
         try {
@@ -524,7 +514,7 @@ export class SecureAuth {
     // POST /logout/all — revoke all sessions for the user
     router.post(
       '/logout/all',
-      authLimiter(this.store),
+      logoutLimiter(this.store),
       logoutVerifyMiddleware,
       async (req: Request, res: Response): Promise<void> => {
         try {
@@ -600,12 +590,9 @@ export class SecureAuth {
    * @param res - Express response to clear the cookie from.
    */
   clearRefreshCookie(res: Response): void {
-    res.clearCookie(REFRESH_COOKIE_NAME, {
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: process.env['NODE_ENV'] === 'production',
-      path: '/',
-    });
+    const { maxAge: _maxAge, expires: _expires, ...clearOptions } =
+      this.getRefreshCookieOptions();
+    res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
   }
 
   // ─── Private Helpers ────────────────────────────────────────────────────
@@ -662,6 +649,24 @@ export class SecureAuth {
   }
 
   /**
+   * Tracks an access token session and bounds the Redis hash lifetime.
+   */
+  private async trackAccessSession(
+    userId: string,
+    jti: string,
+    expiresAt: string,
+  ): Promise<void> {
+    await this.pruneExpiredSessions(userId);
+
+    const accessSessionsKey = KEYS.accessSessions(userId);
+    await this.store.hset(accessSessionsKey, jti, expiresAt);
+    await this.store.expire(
+      accessSessionsKey,
+      this.tokenTTL + ACCESS_SESSION_TTL_BUFFER_SECONDS,
+    );
+  }
+
+  /**
    * Revokes the current access token and cleans up its session tracking.
    */
   private async revokeCurrentSession(
@@ -674,11 +679,12 @@ export class SecureAuth {
   }
 
   /**
-   * Periodic maintenance: scans access sessions for a user and removes
-   * those that have already expired.
+   * Periodic maintenance: scans sessions for a user and removes expired entries.
    */
   private async pruneExpiredSessions(userId: string): Promise<void> {
     try {
+      await this.store.zremrangebyscore(KEYS.refreshSessions(userId), 0, Date.now());
+
       const sessions = await this.getAccessSessions(userId);
       const now = Date.now();
       const expiredJtis: string[] = [];

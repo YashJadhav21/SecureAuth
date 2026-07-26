@@ -21,6 +21,8 @@ import request from 'supertest';
 import { RedisStore } from '../redis/store.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 
+process.env['USE_REDIS_MOCK'] = 'true';
+
 // ── Test Setup ────────────────────────────────────────────────────────────────
 
 const REDIS_URL = 'redis://localhost:6379';

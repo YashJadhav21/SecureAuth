@@ -157,7 +157,7 @@ export function decodeTokenUnsafe(token: string): Partial<TokenPayload> {
  * @param hexKey - PKCS#8 DER-encoded private key as a hex string.
  * @returns A Node.js KeyObject suitable for `signToken()`.
  *
- * @throws {TokenInvalidError} If the hex is invalid or the key is not Ed25519.
+ * @throws {KeyLoadingError} If the hex is invalid or the key is not Ed25519.
  */
 export function loadPrivateKey(hexKey: string): KeyObject {
   try {
@@ -184,7 +184,7 @@ export function loadPrivateKey(hexKey: string): KeyObject {
  * @param hexKey - SPKI DER-encoded public key as a hex string.
  * @returns A Node.js KeyObject suitable for `verifyToken()`.
  *
- * @throws {TokenInvalidError} If the hex is invalid or the key is not Ed25519.
+ * @throws {KeyLoadingError} If the hex is invalid or the key is not Ed25519.
  */
 export function loadPublicKey(hexKey: string): KeyObject {
   try {

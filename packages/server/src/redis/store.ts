@@ -72,7 +72,7 @@ export class RedisStore {
   private readonly client: Redis;
 
   constructor(redisUrl: string) {
-    if (process.env['NODE_ENV'] === 'test') {
+    if (process.env['USE_REDIS_MOCK'] === 'true') {
       this.client = new RedisMock();
     } else {
       const options: RedisOptions = {
@@ -218,6 +218,14 @@ export class RedisStore {
   async expire(key: string, ttlSeconds: number): Promise<boolean> {
     const result = await this.client.expire(key, ttlSeconds);
     return result === 1;
+  }
+
+  /**
+   * Returns the TTL for a key in seconds.
+   * Mirrors Redis TTL semantics: -2 for missing keys, -1 for keys without expiry.
+   */
+  async ttl(key: string): Promise<number> {
+    return this.client.ttl(key);
   }
 
   /**

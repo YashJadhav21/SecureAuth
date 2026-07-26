@@ -27,6 +27,8 @@ import { DeviceFingerprint } from '../fingerprint/device.js';
 import { nowPlusSeconds, sha256 } from '@secureauth/core';
 import type { AuthContext } from '@secureauth/core';
 
+process.env['USE_REDIS_MOCK'] = 'true';
+
 // ── Setup ────────────────────────────────────────────────────────────────────
 
 const REDIS_URL = 'redis://localhost:6379';
@@ -52,6 +54,7 @@ function createTestApp() {
     res.json({
       sub: auth.sub,
       jti: auth.jti,
+      exp: auth.exp,
       roles: auth.roles,
     });
   });
@@ -106,6 +109,7 @@ describe('Verify Middleware', () => {
 
     expect(res.body.sub).toBe('user_valid');
     expect(res.body.jti).toBe(payload.jti);
+    expect(res.body.exp).toBe(payload.exp);
     expect(res.body.roles).toEqual(['user']);
   });
 

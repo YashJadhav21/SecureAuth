@@ -11,7 +11,7 @@
  *   5. Token not in revocation list (Redis)
  *   6. Device fingerprint matches (fp claim vs current request)
  *
- * On success: sets req.auth = { sub, jti, roles, fp } and calls next().
+ * On success: sets req.auth = { sub, jti, exp, roles, fp } and calls next().
  * On failure: returns a JSON 401 response with a structured error object.
  *
  * ─── Redis Failure Strategy ─────────────────────────────────────────────
@@ -133,8 +133,7 @@ export function createVerifyMiddleware(
             ip: req.ip,
             timestamp: new Date().toISOString(),
           });
-          sendError(res, 401, 'TOKEN_REVOKED', 'Token has been revoked');
-          return;
+          throw new TokenRevokedError();
         }
       } catch (redisError: unknown) {
         if (redisError instanceof SecureAuthError) {
@@ -165,6 +164,7 @@ export function createVerifyMiddleware(
       req.auth = {
         sub: payload.sub,
         jti: payload.jti,
+        exp: payload.exp,
         roles: payload.roles,
         fp: payload.fp,
       };

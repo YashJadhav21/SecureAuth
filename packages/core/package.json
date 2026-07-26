@@ -45,5 +45,14 @@
     "paseto",
     "authentication",
     "security"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YashJadhav21/SecureAuth.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/YashJadhav21/SecureAuth#readme",
+  "bugs": {
+    "url": "https://github.com/YashJadhav21/SecureAuth/issues"
+  }
 }

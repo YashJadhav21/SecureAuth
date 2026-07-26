@@ -219,6 +219,18 @@ export const refreshLimiter = (store: RedisStore): RequestHandler =>
   });
 
 /**
+ * Logout limiter — separate from login/register to avoid self-DoS.
+ * Logout endpoints are protected by auth.verify(), so this is only a broad
+ * abuse guard and must not share the strict auth bucket.
+ */
+export const logoutLimiter = (store: RedisStore): RequestHandler =>
+  createRateLimiter(store, {
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    action: 'logout',
+  });
+
+/**
  * General API limiter — for developers to apply to their own routes.
  * 100 requests per 15 minutes per IP.
  */

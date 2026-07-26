@@ -63,6 +63,8 @@ export interface AuthContext {
   sub: string;
   /** Unique token ID (from the `jti` claim). */
   jti: string;
+  /** Expiration timestamp (from the `exp` claim). */
+  exp: string;
   /** User roles (from the `roles` claim). */
   roles: string[];
   /** Device fingerprint (from the `fp` claim). */
