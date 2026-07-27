@@ -80,6 +80,7 @@ export {
   FingerprintMismatchError,
   RefreshTokenInvalidError,
   RedisUnavailableError,
+  ConfigurationError,
   generateId,
   sha256,
   randomHex,

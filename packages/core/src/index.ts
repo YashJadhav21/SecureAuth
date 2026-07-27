@@ -25,6 +25,7 @@ export {
   RefreshTokenInvalidError,
   RedisUnavailableError,
   KeyLoadingError,
+  ConfigurationError,
 } from './errors.js';
 
 // Utilities

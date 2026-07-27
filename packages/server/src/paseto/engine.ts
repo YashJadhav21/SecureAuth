@@ -161,12 +161,25 @@ export function decodeTokenUnsafe(token: string): Partial<TokenPayload> {
  */
 export function loadPrivateKey(hexKey: string): KeyObject {
   try {
-    return createPrivateKey({
+    const key = createPrivateKey({
       key: Buffer.from(hexKey, 'hex'),
       format: 'der',
       type: 'pkcs8',
     });
+
+    // Verify this is actually an Ed25519 key, not RSA, P-256, etc.
+    // PASETO v4.public requires Ed25519. A non-Ed25519 key would load
+    // successfully here but fail with an opaque error during V4.sign().
+    if (key.asymmetricKeyType !== 'ed25519') {
+      throw new KeyLoadingError(
+        `Expected Ed25519 private key, got ${key.asymmetricKeyType ?? 'unknown'} key. ` +
+        'PASETO v4.public requires Ed25519 keys.',
+      );
+    }
+
+    return key;
   } catch (error: unknown) {
+    if (error instanceof KeyLoadingError) throw error;
     const message =
       error instanceof Error ? error.message : 'Unknown key error';
     throw new KeyLoadingError(
@@ -188,12 +201,23 @@ export function loadPrivateKey(hexKey: string): KeyObject {
  */
 export function loadPublicKey(hexKey: string): KeyObject {
   try {
-    return createPublicKey({
+    const key = createPublicKey({
       key: Buffer.from(hexKey, 'hex'),
       format: 'der',
       type: 'spki',
     });
+
+    // Verify this is actually an Ed25519 key.
+    if (key.asymmetricKeyType !== 'ed25519') {
+      throw new KeyLoadingError(
+        `Expected Ed25519 public key, got ${key.asymmetricKeyType ?? 'unknown'} key. ` +
+        'PASETO v4.public requires Ed25519 keys.',
+      );
+    }
+
+    return key;
   } catch (error: unknown) {
+    if (error instanceof KeyLoadingError) throw error;
     const message =
       error instanceof Error ? error.message : 'Unknown key error';
     throw new KeyLoadingError(

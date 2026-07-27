@@ -32,7 +32,7 @@
  */
 
 import type { Request } from 'express';
-import { sha256, FingerprintMismatchError } from '@secureauth/core';
+import { sha256, safeEqual, FingerprintMismatchError } from '@secureauth/core';
 
 export type BindingMode = 'strict' | 'ua-only' | 'none';
 
@@ -93,7 +93,10 @@ export class DeviceFingerprint {
 
     const currentFp = DeviceFingerprint.compute(req, mode);
 
-    if (currentFp !== tokenFp) {
+    // Use timing-safe comparison to prevent theoretical timing side-channels.
+    // While practical risk is low (a valid Ed25519 signature is required before
+    // this check runs), defense-in-depth is the right posture for an auth library.
+    if (!safeEqual(currentFp, tokenFp)) {
       throw new FingerprintMismatchError();
     }
   }

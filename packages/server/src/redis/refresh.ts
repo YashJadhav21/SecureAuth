@@ -4,10 +4,11 @@
  * Manages opaque refresh tokens stored in Redis. Key design decisions:
  *
  * 1. The raw refresh token is a 256-bit (32-byte) cryptographically random hex string.
- * 2. We NEVER store the raw token in Redis. We store sha256(rawToken) as the key.
- *    This way, even if an attacker gains read access to Redis, they cannot replay
- *    refresh tokens. The raw token only exists in the client's httpOnly cookie
- *    and transiently in server memory during verification.
+ * 2. We store sha256(rawToken) as the Redis key for the token record.
+ *    This way, even if an attacker gains read access to Redis, they cannot
+ *    replay refresh tokens from the stored records. The raw token only exists
+ *    in the client's httpOnly cookie and transiently in server memory during
+ *    verification.
  * 3. On every refresh, the old token is deleted and a new one is issued (rotation).
  *    This limits the damage window of a stolen refresh token.
  * 4. Refresh tokens are tied to a device via the deviceId field (sha256 of user-agent + ip).
@@ -18,6 +19,12 @@
  *    of a 401 error. This prevents legitimate multi-tab usage from causing
  *    accidental logouts while preserving full replay attack protection after
  *    the grace window expires.
+ *
+ *    SECURITY NOTE: The superseded key stores the raw replacement token (not its
+ *    hash) because the receiving tab needs the raw value to set its cookie. This
+ *    is a deliberate trade-off: the raw token is exposed in Redis for at most
+ *    `gracePeriodSeconds` (default 30s), after which the key auto-expires.
+ *    The primary refresh token records always store only hashes.
  */
 
 import {

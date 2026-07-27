@@ -10,7 +10,9 @@
  *     ├── TokenRevokedError      (TOKEN_REVOKED)
  *     ├── TokenInvalidError      (TOKEN_INVALID)
  *     ├── FingerprintMismatchError (FINGERPRINT_MISMATCH)
- *     └── RefreshTokenInvalidError (REFRESH_TOKEN_INVALID)
+ *     ├── RefreshTokenInvalidError (REFRESH_TOKEN_INVALID)
+ *     ├── KeyLoadingError         (KEY_LOADING_ERROR)
+ *     └── ConfigurationError      (CONFIGURATION_ERROR)
  */
 
 /** Base error class for all SecureAuth errors. */
@@ -98,5 +100,20 @@ export class KeyLoadingError extends SecureAuthError {
   constructor(message: string) {
     super(message, 'KEY_LOADING_ERROR');
     this.name = 'KeyLoadingError';
+  }
+}
+
+/**
+ * Thrown synchronously during SecureAuth construction when the provided
+ * configuration contains invalid values (negative TTLs, invalid enums,
+ * insecure cookie combinations, etc.).
+ *
+ * Indicates a developer misconfiguration that must be fixed before the
+ * server can start. Never thrown during normal request processing.
+ */
+export class ConfigurationError extends SecureAuthError {
+  constructor(message: string) {
+    super(message, 'CONFIGURATION_ERROR');
+    this.name = 'ConfigurationError';
   }
 }

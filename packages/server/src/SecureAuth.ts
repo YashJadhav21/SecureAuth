@@ -39,6 +39,7 @@ import type {
 import {
   nowPlusSeconds,
   RefreshTokenInvalidError,
+  ConfigurationError,
   sha256,
 } from '@secureauth/core';
 
@@ -108,6 +109,11 @@ export class SecureAuth {
   };
 
   constructor(config: SecureAuthConfig) {
+    // ── Validate configuration before anything else ──────────────────
+    // Fail fast with descriptive errors if the config is invalid.
+    // This prevents silent misconfigurations that could weaken security.
+    SecureAuth.validateConfig(config);
+
     // Load Ed25519 keys from hex-encoded DER strings
     this.privateKey = loadPrivateKey(config.keys.private);
     this.publicKey = loadPublicKey(config.keys.public);
@@ -453,6 +459,100 @@ export class SecureAuth {
    */
   static generateKeys(): { privateKey: string; publicKey: string } {
     return generateEd25519KeyPair();
+  }
+
+  /**
+   * Validates the SecureAuthConfig at construction time.
+   *
+   * Rejects invalid enum values, negative/zero TTLs, insecure cookie
+   * combinations, and other impossible configurations.
+   *
+   * Called once during construction. Never called during request processing.
+   *
+   * @throws {ConfigurationError} If any config value is invalid.
+   */
+  private static validateConfig(config: SecureAuthConfig): void {
+    // ── Keys ──────────────────────────────────────────────────────────
+    if (!config.keys?.private || typeof config.keys.private !== 'string' || config.keys.private.length === 0) {
+      throw new ConfigurationError('keys.private is required and must be a non-empty hex string');
+    }
+    if (!config.keys?.public || typeof config.keys.public !== 'string' || config.keys.public.length === 0) {
+      throw new ConfigurationError('keys.public is required and must be a non-empty hex string');
+    }
+
+    // ── Redis ─────────────────────────────────────────────────────────
+    if (!config.redis?.url || typeof config.redis.url !== 'string' || config.redis.url.length === 0) {
+      throw new ConfigurationError('redis.url is required and must be a non-empty string');
+    }
+
+    // ── TTLs ──────────────────────────────────────────────────────────
+    if (config.tokenTTL !== undefined) {
+      if (typeof config.tokenTTL !== 'number' || !Number.isFinite(config.tokenTTL) || config.tokenTTL <= 0) {
+        throw new ConfigurationError('tokenTTL must be a positive number (seconds)');
+      }
+    }
+    if (config.refreshTTL !== undefined) {
+      if (typeof config.refreshTTL !== 'number' || !Number.isFinite(config.refreshTTL) || config.refreshTTL <= 0) {
+        throw new ConfigurationError('refreshTTL must be a positive number (seconds)');
+      }
+    }
+
+    // Refresh TTL must be greater than token TTL (otherwise refreshing is pointless)
+    const tokenTTL = config.tokenTTL ?? DEFAULT_TOKEN_TTL;
+    const refreshTTL = config.refreshTTL ?? DEFAULT_REFRESH_TTL;
+    if (refreshTTL <= tokenTTL) {
+      throw new ConfigurationError(
+        `refreshTTL (${refreshTTL}s) must be greater than tokenTTL (${tokenTTL}s)`,
+      );
+    }
+
+    // ── Grace Period ──────────────────────────────────────────────────
+    if (config.refreshGracePeriod !== undefined) {
+      if (typeof config.refreshGracePeriod !== 'number' || !Number.isFinite(config.refreshGracePeriod) || config.refreshGracePeriod < 0) {
+        throw new ConfigurationError('refreshGracePeriod must be a non-negative number (seconds)');
+      }
+    }
+
+    // ── Binding Mode ─────────────────────────────────────────────────
+    const validBindingModes = ['strict', 'ua-only', 'none'] as const;
+    if (config.bindingMode !== undefined) {
+      if (!validBindingModes.includes(config.bindingMode as typeof validBindingModes[number])) {
+        throw new ConfigurationError(
+          `bindingMode must be one of: ${validBindingModes.join(', ')}. Got: '${String(config.bindingMode)}'`,
+        );
+      }
+    }
+
+    // ── Redis Failure Strategy ────────────────────────────────────────
+    const validRedisStrategies = ['fail-open', 'fail-closed'] as const;
+    if (config.onRedisError !== undefined) {
+      if (!validRedisStrategies.includes(config.onRedisError as typeof validRedisStrategies[number])) {
+        throw new ConfigurationError(
+          `onRedisError must be one of: ${validRedisStrategies.join(', ')}. Got: '${String(config.onRedisError)}'`,
+        );
+      }
+    }
+
+    // ── Cookie Configuration ─────────────────────────────────────────
+    if (config.cookieOptions) {
+      const validSameSite = ['strict', 'lax', 'none'] as const;
+      if (config.cookieOptions.sameSite !== undefined) {
+        if (!validSameSite.includes(config.cookieOptions.sameSite as typeof validSameSite[number])) {
+          throw new ConfigurationError(
+            `cookieOptions.sameSite must be one of: ${validSameSite.join(', ')}. Got: '${String(config.cookieOptions.sameSite)}'`,
+          );
+        }
+      }
+
+      // SameSite=None requires Secure=true (browser requirement)
+      // https://web.dev/samesite-cookies-explained/
+      if (config.cookieOptions.sameSite === 'none' && config.cookieOptions.secure === false) {
+        throw new ConfigurationError(
+          'cookieOptions.sameSite "none" requires cookieOptions.secure to be true. ' +
+          'Browsers reject SameSite=None cookies without the Secure flag.',
+        );
+      }
+    }
   }
 
   /**

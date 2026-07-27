@@ -51,7 +51,7 @@ const SALT_ROUNDS = 10;
  *       04-Testing_for_Account_Enumeration_and_Guessable_User_Account
  */
 const DUMMY_HASH =
-  '$2b$12$invalidhashfortimingprotectionxxxxxxxxxxxxxxxxxxxxxxxxxx';
+  '$2a$12$sCfk9UzYZCDnBlzEDl77EuKX1QGjuPBLHMQaEvc21SHXUcWYzRuBC';
 
 export function createAuthRoutes(auth: SecureAuth): Router {
   const router = Router();
