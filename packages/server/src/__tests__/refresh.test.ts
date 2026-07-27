@@ -10,7 +10,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { RefreshTokenService } from '../redis/refresh.js';
 import { RedisStore } from '../redis/store.js';
-import { RefreshTokenInvalidError } from '@secureauth/core';
+import { RefreshTokenInvalidError } from 'secure-auth-core';
 
 process.env['USE_REDIS_MOCK'] = 'true';
 

@@ -23,7 +23,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SecureAuth } from '@secureauth/server';
+import { SecureAuth } from 'secure-auth-server';
 import { createAuthRoutes } from './routes/auth.js';
 import { createProtectedRoutes } from './routes/protected.js';
 

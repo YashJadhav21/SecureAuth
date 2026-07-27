@@ -2,7 +2,7 @@
 
 **A batteries-included, production-ready PASETO v4 authentication engine for Node.js.**
 
-[![npm version](https://img.shields.io/npm/v/@secureauth/server.svg)](https://npmjs.com/package/@secureauth/server)
+[![npm version](https://img.shields.io/npm/v/secure-auth-server.svg)](https://npmjs.com/package/secure-auth-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 ## The Problem with JWT
@@ -31,7 +31,7 @@ JSON Web Tokens (JWT) are ubiquitous, but they are fundamentally flawed. They pl
 Install the SecureAuth server package and peer dependencies:
 
 ```bash
-npm install @secureauth/server ioredis express cookie-parser
+npm install secure-auth-server ioredis express cookie-parser
 ```
 
 *(Note: SecureAuth relies on Redis to manage real-time revocation and session state).*
@@ -41,7 +41,7 @@ npm install @secureauth/server ioredis express cookie-parser
 SecureAuth uses Ed25519 asymmetric cryptography. Generate your secure key pair:
 
 ```bash
-npx tsx -e "import { SecureAuth } from '@secureauth/server'; console.log(SecureAuth.generateKeys());"
+npx tsx -e "import { SecureAuth } from 'secure-auth-server'; console.log(SecureAuth.generateKeys());"
 ```
 
 Copy the generated keys into your `.env` file:
@@ -58,7 +58,7 @@ Here is a complete, working example using Express:
 ```typescript
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { SecureAuth } from '@secureauth/server';
+import { SecureAuth } from 'secure-auth-server';
 
 const app = express();
 app.use(express.json());

@@ -1,5 +1,5 @@
 {
-  "name": "@secureauth/server",
+  "name": "secure-auth-server",
   "version": "0.1.0",
   "description": "Production-ready PASETO v4 authentication SDK for Node.js with instant token revocation, refresh rotation, and device fingerprinting",
   "type": "module",
@@ -24,7 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@secureauth/core": "0.1.0",
+    "secure-auth-core": "0.1.0",
     "cookie-parser": "^1.4.6",
     "ioredis": "^5.3.0",
     "paseto": "^3.1.4",

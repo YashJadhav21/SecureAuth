@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { RevocationService } from '../redis/revocation.js';
 import { RedisStore, KEYS } from '../redis/store.js';
-import { nowPlusSeconds } from '@secureauth/core';
+import { nowPlusSeconds } from 'secure-auth-core';
 
 process.env['USE_REDIS_MOCK'] = 'true';
 

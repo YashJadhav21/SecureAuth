@@ -24,8 +24,8 @@ import { RedisStore } from '../redis/store.js';
 import { RevocationService } from '../redis/revocation.js';
 import { authLimiter } from '../middleware/rateLimit.js';
 import { DeviceFingerprint } from '../fingerprint/device.js';
-import { nowPlusSeconds, sha256 } from '@secureauth/core';
-import type { AuthContext } from '@secureauth/core';
+import { nowPlusSeconds, sha256 } from 'secure-auth-core';
+import type { AuthContext } from 'secure-auth-core';
 
 process.env['USE_REDIS_MOCK'] = 'true';
 

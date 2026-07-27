@@ -31,7 +31,7 @@
  */
 
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
-import { generateId } from '@secureauth/core';
+import { generateId } from 'secure-auth-core';
 import type { RedisStore } from '../redis/store.js';
 import { KEYS } from '../redis/store.js';
 import { logSecurityEvent } from '../logger.js';

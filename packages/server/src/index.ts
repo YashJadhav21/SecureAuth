@@ -1,5 +1,5 @@
 /**
- * @secureauth/server — Server-side SDK for PASETO v4 authentication.
+ * secure-auth-server — Server-side SDK for PASETO v4 authentication.
  *
  * This is the main entry point for the server package.
  * It re-exports the SecureAuth class, PASETO engine, Redis services,
@@ -62,7 +62,7 @@ export type { SecurityEvent, SecurityEventType } from './logger.js';
 
 
 // ── Re-export Core Types & Errors ────────────────────────────────────────────
-// Consumers of @secureauth/server should not need to install @secureauth/core
+// Consumers of secure-auth-server should not need to install secure-auth-core
 // separately. Re-export everything they need.
 export type {
   TokenPayload,
@@ -70,7 +70,7 @@ export type {
   TokenPair,
   AuthContext,
   SecureAuthConfig,
-} from '@secureauth/core';
+} from 'secure-auth-core';
 
 export {
   SecureAuthError,
@@ -88,4 +88,4 @@ export {
   isoToUnix,
   nowPlusSeconds,
   nowIso,
-} from '@secureauth/core';
+} from 'secure-auth-core';

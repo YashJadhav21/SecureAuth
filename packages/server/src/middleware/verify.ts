@@ -40,7 +40,7 @@ import {
   FingerprintMismatchError,
   RedisUnavailableError,
   SecureAuthError,
-} from '@secureauth/core';
+} from 'secure-auth-core';
 import type { RevocationService } from '../redis/revocation.js';
 import { verifyToken } from '../paseto/engine.js';
 import { DeviceFingerprint } from '../fingerprint/device.js';
@@ -106,7 +106,7 @@ export function createVerifyMiddleware(
       // ── Steps 2-4: Verify PASETO signature, expiry, nbf ────────────
       // The paseto library handles all of these automatically.
       // verifyToken() will throw TokenExpiredError or TokenInvalidError.
-      let payload: import('@secureauth/core').TokenPayload;
+      let payload: import('secure-auth-core').TokenPayload;
       
       try {
         payload = await verifyToken(token, publicKey);
@@ -116,7 +116,7 @@ export function createVerifyMiddleware(
           // TokenExpiredError is only thrown AFTER signature validation succeeds.
           // We can safely extract the payload using the unsafe decoder.
           const { decodeTokenUnsafe } = await import('../paseto/engine.js');
-          payload = decodeTokenUnsafe(token) as import('@secureauth/core').TokenPayload;
+          payload = decodeTokenUnsafe(token) as import('secure-auth-core').TokenPayload;
         } else {
           throw error;
         }

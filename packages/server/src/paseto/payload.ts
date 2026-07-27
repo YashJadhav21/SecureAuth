@@ -5,9 +5,9 @@
  * and to validate that a decoded payload has the correct structure.
  */
 
-import type { TokenPayload } from '@secureauth/core';
-import { generateId, nowIso, nowPlusSeconds } from '@secureauth/core';
-import { TokenInvalidError } from '@secureauth/core';
+import type { TokenPayload } from 'secure-auth-core';
+import { generateId, nowIso, nowPlusSeconds } from 'secure-auth-core';
+import { TokenInvalidError } from 'secure-auth-core';
 
 /**
  * Builds a complete, ready-to-sign TokenPayload.

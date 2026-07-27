@@ -7,7 +7,7 @@
  *
  * Usage:
  * ```typescript
- * import { SecureAuth } from '@secureauth/server';
+ * import { SecureAuth } from 'secure-auth-server';
  *
  * const auth = new SecureAuth({
  *   redis: { url: 'redis://localhost:6379' },
@@ -35,13 +35,13 @@ import type {
   SecureAuthConfig,
   TokenPair,
   AuthContext,
-} from '@secureauth/core';
+} from 'secure-auth-core';
 import {
   nowPlusSeconds,
   RefreshTokenInvalidError,
   ConfigurationError,
   sha256,
-} from '@secureauth/core';
+} from 'secure-auth-core';
 
 import { signToken, verifyToken, loadPrivateKey, loadPublicKey } from './paseto/engine.js';
 import { buildPayload } from './paseto/payload.js';
@@ -284,7 +284,7 @@ export class SecureAuth {
       // Compute current device ID for verification
       const deviceId = this.computeDeviceId(req);
 
-      let record: import('@secureauth/core').RefreshTokenRecord;
+      let record: import('secure-auth-core').RefreshTokenRecord;
       let newRefreshToken: string;
 
       try {

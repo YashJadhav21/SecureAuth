@@ -16,8 +16,8 @@
 
 import { V4 } from 'paseto';
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
-import type { TokenPayload } from '@secureauth/core';
-import { TokenExpiredError, TokenInvalidError, KeyLoadingError } from '@secureauth/core';
+import type { TokenPayload } from 'secure-auth-core';
+import { TokenExpiredError, TokenInvalidError, KeyLoadingError } from 'secure-auth-core';
 import { validatePayload } from './payload.js';
 
 /**

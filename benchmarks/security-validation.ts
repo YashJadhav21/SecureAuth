@@ -18,7 +18,7 @@ import {
   generateEd25519KeyPair,
   DeviceFingerprint
 } from '../packages/server/src/index.js';
-import { sha256 } from '@secureauth/core';
+import { sha256 } from 'secure-auth-core';
 
 // Use in-memory Redis mock
 process.env['USE_REDIS_MOCK'] = 'true';

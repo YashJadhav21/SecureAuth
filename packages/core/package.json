@@ -1,5 +1,5 @@
 {
-  "name": "@secureauth/core",
+  "name": "secure-auth-core",
   "version": "0.1.0",
   "description": "Shared types, errors, and utilities for the SecureAuth SDK",
   "type": "module",

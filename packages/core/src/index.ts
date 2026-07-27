@@ -1,5 +1,5 @@
 /**
- * @secureauth/core — Shared types, error classes, and utilities.
+ * secure-auth-core — Shared types, error classes, and utilities.
  *
  * This package contains everything that is shared between the server SDK
  * and (in the future) the client SDK. It has no server-specific or

@@ -33,8 +33,8 @@ import {
   nowIso,
   nowPlusSeconds,
   RefreshTokenInvalidError,
-} from '@secureauth/core';
-import type { RefreshTokenRecord } from '@secureauth/core';
+} from 'secure-auth-core';
+import type { RefreshTokenRecord } from 'secure-auth-core';
 import type { RedisStore } from './store.js';
 import { KEYS } from './store.js';
 
