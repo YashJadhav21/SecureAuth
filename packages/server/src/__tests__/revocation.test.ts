@@ -11,9 +11,9 @@ import { RevocationService } from '../redis/revocation.js';
 import { RedisStore, KEYS } from '../redis/store.js';
 import { nowPlusSeconds } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const store = new RedisStore(REDIS_URL);
 const service = new RevocationService(store);
 

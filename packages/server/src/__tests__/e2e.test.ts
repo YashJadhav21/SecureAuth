@@ -23,11 +23,11 @@ import request from 'supertest';
 import { SecureAuth } from '../SecureAuth.js';
 import { sha256 } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 // ── Test Setup ───────────────────────────────────────────────────────────────
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const testKeys = SecureAuth.generateKeys();
 
 const auth = new SecureAuth({

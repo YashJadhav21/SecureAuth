@@ -11,7 +11,7 @@ import { SecureAuth } from '../SecureAuth.js';
 import { loadPrivateKey, loadPublicKey } from '../paseto/engine.js';
 import { ConfigurationError, KeyLoadingError } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 /** Generate valid Ed25519 keys for tests that need them. */
 function validKeys() {
@@ -22,7 +22,7 @@ function validKeys() {
 function baseConfig() {
   const keys = validKeys();
   return {
-    redis: { url: 'redis://localhost:6379' },
+    redis: { url: process.env['REDIS_URL'] ?? 'redis://localhost:6379' },
     keys: { private: keys.privateKey, public: keys.publicKey },
   };
 }
@@ -150,7 +150,7 @@ describe('SecureAuth configuration validation', () => {
   it('rejects empty private key', () => {
     const keys = validKeys();
     expect(() => new SecureAuth({
-      redis: { url: 'redis://localhost:6379' },
+      redis: { url: process.env['REDIS_URL'] ?? 'redis://localhost:6379' },
       keys: { private: '', public: keys.publicKey },
     })).toThrow(ConfigurationError);
   });
@@ -158,7 +158,7 @@ describe('SecureAuth configuration validation', () => {
   it('rejects empty public key', () => {
     const keys = validKeys();
     expect(() => new SecureAuth({
-      redis: { url: 'redis://localhost:6379' },
+      redis: { url: process.env['REDIS_URL'] ?? 'redis://localhost:6379' },
       keys: { private: keys.privateKey, public: '' },
     })).toThrow(ConfigurationError);
   });

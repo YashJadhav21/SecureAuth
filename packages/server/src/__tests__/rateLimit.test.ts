@@ -21,11 +21,11 @@ import request from 'supertest';
 import { RedisStore } from '../redis/store.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 // ── Test Setup ────────────────────────────────────────────────────────────────
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const store = new RedisStore(REDIS_URL);
 
 /** Action prefix for test isolation — prevents collisions with other test files */
