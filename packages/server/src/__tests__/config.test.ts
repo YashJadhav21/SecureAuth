@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import { SecureAuth } from '../SecureAuth.js';
 import { loadPrivateKey, loadPublicKey } from '../paseto/engine.js';
-import { ConfigurationError, KeyLoadingError } from 'secure-auth-core';
+import { ConfigurationError, KeyLoadingError } from '@secureauth/core';
 
 process.env['USE_REDIS_MOCK'] ??= 'true';
 

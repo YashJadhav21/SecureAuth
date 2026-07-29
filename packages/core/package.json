@@ -1,6 +1,6 @@
 {
-  "name": "secure-auth-core",
-  "version": "1.0.0",
+  "name": "@secureauth/core",
+  "version": "1.0.2",
   "description": "Shared types, errors, and utilities for the SecureAuth SDK",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -49,6 +49,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/SecureAuthSystem/SecureAuth.git",
+
     "directory": "packages/core"
   },
   "homepage": "https://github.com/SecureAuthSystem/SecureAuth#readme",

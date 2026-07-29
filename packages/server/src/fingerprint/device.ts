@@ -32,7 +32,7 @@
  */
 
 import type { Request } from 'express';
-import { sha256, safeEqual, FingerprintMismatchError } from 'secure-auth-core';
+import { sha256, safeEqual, FingerprintMismatchError } from '@secureauth/core';
 
 export type BindingMode = 'strict' | 'ua-only' | 'none';
 

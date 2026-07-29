@@ -20,8 +20,8 @@ import {
   TokenInvalidError,
   KeyLoadingError,
   type TokenPayload,
-} from 'secure-auth-core';
-import { nowPlusSeconds, nowIso } from 'secure-auth-core';
+} from '@secureauth/core';
+import { nowPlusSeconds, nowIso } from '@secureauth/core';
 
 // Generate a test key pair once for all tests
 const testKeys = generateEd25519KeyPair();

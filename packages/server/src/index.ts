@@ -71,7 +71,7 @@ export type {
   TokenPair,
   AuthContext,
   SecureAuthConfig,
-} from 'secure-auth-core';
+} from '@secureauth/core';
 
 export {
   SecureAuthError,
@@ -89,4 +89,4 @@ export {
   isoToUnix,
   nowPlusSeconds,
   nowIso,
-} from 'secure-auth-core';
+} from '@secureauth/core';

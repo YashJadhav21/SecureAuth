@@ -35,13 +35,13 @@ import type {
   SecureAuthConfig,
   TokenPair,
   AuthContext,
-} from 'secure-auth-core';
+} from '@secureauth/core';
 import {
   nowPlusSeconds,
   RefreshTokenInvalidError,
   ConfigurationError,
   sha256,
-} from 'secure-auth-core';
+} from '@secureauth/core';
 
 import { signToken, verifyToken, loadPrivateKey, loadPublicKey } from './paseto/engine.js';
 import { buildPayload } from './paseto/payload.js';
@@ -284,7 +284,7 @@ export class SecureAuth {
       // Compute current device ID for verification
       const deviceId = this.computeDeviceId(req);
 
-      let record: import('secure-auth-core').RefreshTokenRecord;
+      let record: import('@secureauth/core').RefreshTokenRecord;
       let newRefreshToken: string;
 
       try {

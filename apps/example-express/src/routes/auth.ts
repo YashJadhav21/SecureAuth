@@ -22,9 +22,9 @@ import {
   RegisterBodySchema,
   LoginBodySchema,
   logSecurityEvent,
-} from 'secure-auth-server';
-import type { RegisterBody, LoginBody } from 'secure-auth-server';
-import type { SecureAuth } from 'secure-auth-server';
+} from '@secureauth/server';
+import type { RegisterBody, LoginBody } from '@secureauth/server';
+import type { SecureAuth } from '@secureauth/server';
 import { db } from '../db.js';
 
 const SALT_ROUNDS = 10;

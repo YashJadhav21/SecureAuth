@@ -13,7 +13,7 @@
  *   - The check is O(1) — a single Redis EXISTS call.
  */
 
-import { isoToUnix } from 'secure-auth-core';
+import { isoToUnix } from '@secureauth/core';
 import type { RedisStore } from './store.js';
 import { KEYS } from './store.js';
 

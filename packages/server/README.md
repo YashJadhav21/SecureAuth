@@ -1,4 +1,4 @@
-# secure-auth-server
+# @secureauth/server
 
 SecureAuth server SDK for Node.js. It provides Layer 1 authentication primitives:
 PASETO v4.public access tokens, Redis-backed refresh rotation, token revocation,
@@ -7,7 +7,7 @@ Express middleware, rate limiting, and httpOnly refresh-token cookies.
 ## Install
 
 ```bash
-npm install secure-auth-server secure-auth-core express cookie-parser ioredis
+npm install @secureauth/server express cookie-parser ioredis
 ```
 
 ## Basic Usage
@@ -15,7 +15,7 @@ npm install secure-auth-server secure-auth-core express cookie-parser ioredis
 ```typescript
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { SecureAuth } from 'secure-auth-server';
+import { SecureAuth } from '@secureauth/server';
 
 const app = express();
 app.use(express.json());
@@ -55,7 +55,7 @@ tests without that variable:
 
 ```bash
 redis-server
-npm run test --workspace secure-auth-server
+npm run test --workspace @secureauth/server
 ```
 
-Repository: https://github.com/YashJadhav21/SecureAuth
+Repository: https://github.com/SecureAuthSystem/SecureAuth

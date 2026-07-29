@@ -6,7 +6,7 @@
  */
 
 import { Router, type Request, type Response } from 'express';
-import type { SecureAuth } from 'secure-auth-server';
+import type { SecureAuth } from '@secureauth/server';
 import { db } from '../db.js';
 
 export function createProtectedRoutes(auth: SecureAuth): Router {

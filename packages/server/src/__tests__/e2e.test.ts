@@ -21,7 +21,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { SecureAuth } from '../SecureAuth.js';
-import { sha256 } from 'secure-auth-core';
+import { sha256 } from '@secureauth/core';
 
 process.env['USE_REDIS_MOCK'] ??= 'true';
 
