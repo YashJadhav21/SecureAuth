@@ -40,6 +40,7 @@ export {
   createRateLimiter,
   authLimiter,
   refreshLimiter,
+  logoutLimiter,
   apiLimiter,
 } from './middleware/index.js';
 export type { RateLimitConfig } from './middleware/index.js';
