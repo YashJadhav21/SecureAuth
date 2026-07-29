@@ -71,11 +71,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/YashJadhav21/SecureAuth.git",
+    "url": "https://github.com/SecureAuthSystem/SecureAuth.git",
     "directory": "packages/server"
   },
-  "homepage": "https://github.com/YashJadhav21/SecureAuth#readme",
+  "homepage": "https://github.com/SecureAuthSystem/SecureAuth#readme",
   "bugs": {
-    "url": "https://github.com/YashJadhav21/SecureAuth/issues"
+    "url": "https://github.com/SecureAuthSystem/SecureAuth/issues"
   }
 }

@@ -97,7 +97,6 @@ export class SecureAuth {
    * ```typescript
    * router.post('/login', auth.limiters.auth(), loginHandler);
    * router.post('/refresh', auth.limiters.refresh(), refreshHandler);
-   * router.post('/logout', auth.limiters.logout(), logoutHandler);
    * router.get('/api/data', auth.limiters.api(), dataHandler);
    * router.post('/custom', auth.limiters.custom({ windowMs: 60_000, max: 10, action: 'custom' }), handler);
    * ```
@@ -105,7 +104,6 @@ export class SecureAuth {
   readonly limiters: {
     auth: () => RequestHandler;
     refresh: () => RequestHandler;
-    logout: () => RequestHandler;
     api: () => RequestHandler;
     custom: (config: RateLimitConfig) => RequestHandler;
   };
@@ -147,7 +145,6 @@ export class SecureAuth {
     this.limiters = {
       auth: () => authLimiter(this.store),
       refresh: () => refreshLimiter(this.store),
-      logout: () => logoutLimiter(this.store),
       api: () => apiLimiter(this.store),
       custom: (cfg: RateLimitConfig) => createRateLimiter(this.store, cfg),
     };
