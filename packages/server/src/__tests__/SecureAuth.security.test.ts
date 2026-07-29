@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, afterAll } from 'vitest';
 import type { CookieOptions, Request, Response } from 'express';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -6,7 +6,7 @@ import request from 'supertest';
 import { SecureAuth } from '../SecureAuth.js';
 import { KEYS, RedisStore } from '../redis/store.js';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 interface SecureAuthInternals {
   store: RedisStore;
@@ -15,10 +15,34 @@ interface SecureAuthInternals {
 
 const authInstances: SecureAuth[] = [];
 
+// Dedicated store for cleaning up the rate-limit buckets written by the
+// real SDK limiters under test. Required when running against a persistent
+// (real) Redis, where buckets survive across test runs. Scoped to the
+// 'auth' and 'logout' actions — this file is the only writer of the 'auth'
+// bucket, so cleanup is race-free across parallel test files.
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
+const cleanupStore = new RedisStore(REDIS_URL);
+
+async function clearRateLimitBuckets(): Promise<void> {
+  for (const pattern of ['ratelimit:auth:*', 'ratelimit:logout:*']) {
+    const keys = await cleanupStore.keys(pattern);
+    for (const key of keys) {
+      await cleanupStore.delete(key);
+    }
+  }
+}
+
+beforeEach(clearRateLimitBuckets);
+
+afterAll(async () => {
+  await clearRateLimitBuckets();
+  await cleanupStore.disconnect();
+});
+
 function createAuth(tokenTTL = 5): SecureAuth {
   const keys = SecureAuth.generateKeys();
   const auth = new SecureAuth({
-    redis: { url: 'redis://localhost:6379' },
+    redis: { url: REDIS_URL },
     keys: {
       private: keys.privateKey,
       public: keys.publicKey,

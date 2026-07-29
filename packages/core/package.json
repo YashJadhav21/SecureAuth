@@ -1,6 +1,6 @@
 {
   "name": "secure-auth-core",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Shared types, errors, and utilities for the SecureAuth SDK",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -26,7 +26,7 @@
     "nanoid": "^5.0.0"
   },
   "devDependencies": {
-    "tsup": "^8.0.0"
+    "tsup": "^8.5.1"
   },
   "files": [
     "dist",
@@ -48,11 +48,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/YashJadhav21/SecureAuth.git",
+    "url": "https://github.com/SecureAuthSystem/SecureAuth.git",
     "directory": "packages/core"
   },
-  "homepage": "https://github.com/YashJadhav21/SecureAuth#readme",
+  "homepage": "https://github.com/SecureAuthSystem/SecureAuth#readme",
   "bugs": {
-    "url": "https://github.com/YashJadhav21/SecureAuth/issues"
+    "url": "https://github.com/SecureAuthSystem/SecureAuth/issues"
   }
 }

@@ -2,9 +2,10 @@
 
 ## Supported Versions
 
-| Version | Supported |
-| ------- | --------- |
-| 0.x     | ✅ Actively maintained |
+| Version | Supported          |
+| ------- | ------------------ |
+| 1.0.x   | :white_check_mark: |
+| < 1.0   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -15,8 +16,9 @@ We ask that you disclose responsibly to give us time to patch before public disc
 
 ### How to Report
 
-**Email:** `yashjadhav2102@gmail.com`
-**Subject line:** `[SecureAuth Security Report] <brief description>`
+**Preferred:** Open a [private security advisory on GitHub](https://github.com/YashJadhav21/SecureAuth/security/advisories/new).
+
+**Alternate:** Email `yashjadhav2102@gmail.com` with subject `[SecureAuth Security Report] <brief description>`.
 
 Include in your report:
 - Description of the vulnerability
@@ -28,7 +30,7 @@ Include in your report:
 
 - **Acknowledgment** within 48 hours
 - **Initial assessment** within 5 business days
-- **Patch timeline** communicated within 10 business days
+- **Patch** within 7 days for confirmed vulnerabilities
 - **Credit** in the changelog and/or `SECURITY.md` if you wish (or anonymous, your choice)
 
 We follow a **90-day disclosure timeline**: if we have not patched within 90 days,

@@ -1,5 +1,5 @@
 /**
- * SecureAuth — Main SDK Class
+ * SecureAuth ΓÇö Main SDK Class
  *
  * This is the primary class developers import and instantiate.
  * It wires together the PASETO engine, Redis services, device fingerprinting,
@@ -26,7 +26,7 @@
  *
  * NOTE: This class does NOT handle identity verification (passwords, WebAuthn, etc.).
  * It only handles what happens AFTER you know who the user is.
- * Identity verification is app-specific — see apps/example-express for a reference.
+ * Identity verification is app-specific ΓÇö see apps/example-express for a reference.
  */
 
 import type { KeyObject } from 'node:crypto';
@@ -109,7 +109,7 @@ export class SecureAuth {
   };
 
   constructor(config: SecureAuthConfig) {
-    // ── Validate configuration before anything else ──────────────────
+    // ΓöÇΓöÇ Validate configuration before anything else ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     // Fail fast with descriptive errors if the config is invalid.
     // This prevents silent misconfigurations that could weaken security.
     SecureAuth.validateConfig(config);
@@ -154,7 +154,7 @@ export class SecureAuth {
    * Issues a new access token + refresh token pair for a user.
    *
    * Call this after you have verified the user's identity (password check,
-   * WebAuthn verification, etc.). The SDK does not handle identity verification —
+   * WebAuthn verification, etc.). The SDK does not handle identity verification ΓÇö
    * it only handles what happens AFTER you know who the user is.
    *
    * If `res` is provided, the refresh token is automatically set as an httpOnly
@@ -310,7 +310,7 @@ export class SecureAuth {
             record = await this.refreshTokenService.verify(supersededToken);
             newRefreshToken = supersededToken;
           } else {
-            // No superseded mapping — this is a genuine invalid/expired/replayed token
+            // No superseded mapping ΓÇö this is a genuine invalid/expired/replayed token
             throw verifyError;
           }
         } else {
@@ -345,7 +345,7 @@ export class SecureAuth {
   }
 
   /**
-   * Logs out a user — revokes the current access token and refresh token.
+   * Logs out a user ΓÇö revokes the current access token and refresh token.
    *
    * Requires a valid access token in the Authorization header
    * (verified by verify() middleware first).
@@ -360,7 +360,7 @@ export class SecureAuth {
     try {
       const authContext = req.auth as AuthContext | undefined;
       if (!authContext) {
-        throw new Error('req.auth not set — verify() middleware must run first');
+        throw new Error('req.auth not set ΓÇö verify() middleware must run first');
       }
 
       // Revoke the access token by adding its jti to the revocation list.
@@ -390,7 +390,7 @@ export class SecureAuth {
   }
 
   /**
-   * Logs out from all devices — revokes all tokens for the user.
+   * Logs out from all devices ΓÇö revokes all tokens for the user.
    *
    * Requires req.auth to be set (call auth.verify() first).
    * Revokes all access tokens, all refresh tokens, and clears the sessions set.
@@ -402,7 +402,7 @@ export class SecureAuth {
     try {
       const authContext = req.auth as AuthContext | undefined;
       if (!authContext) {
-        throw new Error('req.auth not set — verify() middleware must run first');
+        throw new Error('req.auth not set ΓÇö verify() middleware must run first');
       }
 
       const userId = authContext.sub;
@@ -452,7 +452,7 @@ export class SecureAuth {
   /**
    * Generates a fresh Ed25519 keypair.
    *
-   * Static method — can be called without instantiating SecureAuth.
+   * Static method ΓÇö can be called without instantiating SecureAuth.
    * Returns both keys as DER-encoded hex strings ready for env vars.
    *
    * @returns Object with privateKey and publicKey as hex strings.
@@ -472,7 +472,7 @@ export class SecureAuth {
    * @throws {ConfigurationError} If any config value is invalid.
    */
   private static validateConfig(config: SecureAuthConfig): void {
-    // ── Keys ──────────────────────────────────────────────────────────
+    // ΓöÇΓöÇ Keys ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if (!config.keys?.private || typeof config.keys.private !== 'string' || config.keys.private.length === 0) {
       throw new ConfigurationError('keys.private is required and must be a non-empty hex string');
     }
@@ -480,12 +480,12 @@ export class SecureAuth {
       throw new ConfigurationError('keys.public is required and must be a non-empty hex string');
     }
 
-    // ── Redis ─────────────────────────────────────────────────────────
+    // ΓöÇΓöÇ Redis ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if (!config.redis?.url || typeof config.redis.url !== 'string' || config.redis.url.length === 0) {
       throw new ConfigurationError('redis.url is required and must be a non-empty string');
     }
 
-    // ── TTLs ──────────────────────────────────────────────────────────
+    // ΓöÇΓöÇ TTLs ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if (config.tokenTTL !== undefined) {
       if (typeof config.tokenTTL !== 'number' || !Number.isFinite(config.tokenTTL) || config.tokenTTL <= 0) {
         throw new ConfigurationError('tokenTTL must be a positive number (seconds)');
@@ -506,14 +506,14 @@ export class SecureAuth {
       );
     }
 
-    // ── Grace Period ──────────────────────────────────────────────────
+    // ΓöÇΓöÇ Grace Period ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if (config.refreshGracePeriod !== undefined) {
       if (typeof config.refreshGracePeriod !== 'number' || !Number.isFinite(config.refreshGracePeriod) || config.refreshGracePeriod < 0) {
         throw new ConfigurationError('refreshGracePeriod must be a non-negative number (seconds)');
       }
     }
 
-    // ── Binding Mode ─────────────────────────────────────────────────
+    // ΓöÇΓöÇ Binding Mode ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     const validBindingModes = ['strict', 'ua-only', 'none'] as const;
     if (config.bindingMode !== undefined) {
       if (!validBindingModes.includes(config.bindingMode as typeof validBindingModes[number])) {
@@ -523,7 +523,7 @@ export class SecureAuth {
       }
     }
 
-    // ── Redis Failure Strategy ────────────────────────────────────────
+    // ΓöÇΓöÇ Redis Failure Strategy ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     const validRedisStrategies = ['fail-open', 'fail-closed'] as const;
     if (config.onRedisError !== undefined) {
       if (!validRedisStrategies.includes(config.onRedisError as typeof validRedisStrategies[number])) {
@@ -533,7 +533,7 @@ export class SecureAuth {
       }
     }
 
-    // ── Cookie Configuration ─────────────────────────────────────────
+    // ΓöÇΓöÇ Cookie Configuration ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if (config.cookieOptions) {
       const validSameSite = ['strict', 'lax', 'none'] as const;
       if (config.cookieOptions.sameSite !== undefined) {
@@ -559,10 +559,10 @@ export class SecureAuth {
    * Returns a pre-configured Express Router with auth endpoints mounted.
    *
    * Endpoints:
-   *   POST /refresh   — refreshes access token using refresh cookie
-   *   POST /logout    — revokes current session (protected by verify())
-   *   POST /logout/all — revokes all sessions (protected by verify())
-   *   GET  /sessions  — lists active sessions for the current user (protected)
+   *   POST /refresh   ΓÇö refreshes access token using refresh cookie
+   *   POST /logout    ΓÇö revokes current session (protected by verify())
+   *   POST /logout/all ΓÇö revokes all sessions (protected by verify())
+   *   GET  /sessions  ΓÇö lists active sessions for the current user (protected)
    *
    * NOTE: /register and /login are NOT included because identity verification
    * is app-specific. See apps/example-express for how to wire them up.
@@ -574,7 +574,7 @@ export class SecureAuth {
     // Logout needs to permit expired access tokens so users aren't deadlocked
     const logoutVerifyMiddleware = this.verify(true);
 
-    // POST /refresh — rotate refresh token and get new access token
+    // POST /refresh ΓÇö rotate refresh token and get new access token
     router.post('/refresh', refreshLimiter(this.store), async (req: Request, res: Response): Promise<void> => {
       try {
         const result = await this.refresh(req, res);
@@ -593,7 +593,7 @@ export class SecureAuth {
       }
     });
 
-    // POST /logout — revoke current session
+    // POST /logout ΓÇö revoke current session
     router.post(
       '/logout',
       logoutLimiter(this.store),
@@ -611,7 +611,7 @@ export class SecureAuth {
       },
     );
 
-    // POST /logout/all — revoke all sessions for the user
+    // POST /logout/all ΓÇö revoke all sessions for the user
     router.post(
       '/logout/all',
       logoutLimiter(this.store),
@@ -629,7 +629,7 @@ export class SecureAuth {
       },
     );
 
-    // GET /sessions — list active sessions for the current user
+    // GET /sessions ΓÇö list active sessions for the current user
     router.get('/sessions', verifyMiddleware, async (req: Request, res: Response): Promise<void> => {
       try {
         const authContext = req.auth as AuthContext;
@@ -660,7 +660,7 @@ export class SecureAuth {
     return this.store.ping();
   }
 
-  // ─── Public Helpers ─────────────────────────────────────────────────────
+  // ΓöÇΓöÇΓöÇ Public Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
   /**
    * Sets the refresh token as an httpOnly cookie on the response.
@@ -695,7 +695,7 @@ export class SecureAuth {
     res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
   }
 
-  // ─── Private Helpers ────────────────────────────────────────────────────
+  // ΓöÇΓöÇΓöÇ Private Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
   /**
    * Computes a device ID for refresh token binding.

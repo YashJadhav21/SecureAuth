@@ -22,16 +22,16 @@ import { buildPayload } from '../paseto/payload.js';
 import { generateEd25519KeyPair } from '../paseto/keygen.js';
 import { RedisStore } from '../redis/store.js';
 import { RevocationService } from '../redis/revocation.js';
-import { authLimiter } from '../middleware/rateLimit.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 import { DeviceFingerprint } from '../fingerprint/device.js';
 import { nowPlusSeconds, sha256 } from 'secure-auth-core';
 import type { AuthContext } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 // ── Setup ────────────────────────────────────────────────────────────────────
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const store = new RedisStore(REDIS_URL);
 const revocationService = new RevocationService(store);
 
@@ -59,8 +59,15 @@ function createTestApp() {
     });
   });
 
-  // Add a route with rate limiting to test rate limit headers
-  const limiter = authLimiter(store);
+  // Add a route with rate limiting to test rate limit headers.
+  // Uses a file-scoped action (same shape as authLimiter: 5 req / 15 min)
+  // so parallel test files never share this bucket when running against
+  // a real, persistent Redis.
+  const limiter = createRateLimiter(store, {
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    action: 'auth_mw',
+  });
   app.get('/rate-limited', limiter, (req, res) => {
     res.json({ ok: true });
   });
@@ -70,15 +77,22 @@ function createTestApp() {
 
 const app = createTestApp();
 
+async function clearRateLimitBucket(): Promise<void> {
+  // Pattern-based cleanup works regardless of the client IP representation
+  // and regardless of leftover state from previous runs against real Redis.
+  const keys = await store.keys('ratelimit:auth_mw:*');
+  for (const key of keys) {
+    await store.delete(key);
+  }
+}
+
 beforeEach(async () => {
-  // Clear the rate limit key before each test so rate limit tests are isolated
-  await store.delete('ratelimit:auth:::ffff:127.0.0.1');
-  await store.delete('ratelimit:auth:127.0.0.1');
+  // Clear the rate limit bucket before each test so rate limit tests are isolated
+  await clearRateLimitBucket();
 });
 
 afterAll(async () => {
-  await store.delete('ratelimit:auth:::ffff:127.0.0.1');
-  await store.delete('ratelimit:auth:127.0.0.1');
+  await clearRateLimitBucket();
   await store.disconnect();
 });
 

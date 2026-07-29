@@ -243,6 +243,11 @@ All error responses follow a consistent format:
 | `KEY_LOADING_ERROR` | 500 | Server misconfiguration: Ed25519 keys are invalid or missing |
 | `INTERNAL_ERROR` | 500 | Unexpected server error (details never leaked to client) |
 
+> **Startup-only errors:** `CONFIGURATION_ERROR` and `KEY_LOADING_ERROR` are thrown
+> synchronously by `new SecureAuth(...)` when the SDK is misconfigured (invalid TTLs,
+> bad enum values, insecure cookie combinations, or non-Ed25519 keys). They are never
+> returned as HTTP responses — the server fails fast at boot instead.
+
 ---
 
 ## Auto-Managed Routes

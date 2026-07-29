@@ -183,12 +183,6 @@ export function createVerifyMiddleware(
         return;
       }
       if (error instanceof TokenRevokedError) {
-        logSecurityEvent({
-          type: 'token_rejected',
-          ip: req.ip,
-          detail: 'TOKEN_REVOKED',
-          timestamp: new Date().toISOString(),
-        });
         sendError(res, 401, error.code, error.message);
         return;
       }

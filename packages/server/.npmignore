@@ -1,0 +1,8 @@
+src/
+__tests__/
+benchmarks/
+*.test.ts
+*.spec.ts
+vitest.config.ts
+tsup.config.ts
+tsconfig.json

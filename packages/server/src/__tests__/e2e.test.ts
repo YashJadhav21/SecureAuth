@@ -23,11 +23,11 @@ import request from 'supertest';
 import { SecureAuth } from '../SecureAuth.js';
 import { sha256 } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
 // ── Test Setup ───────────────────────────────────────────────────────────────
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const testKeys = SecureAuth.generateKeys();
 
 const auth = new SecureAuth({
@@ -213,7 +213,34 @@ describe('E2E Authentication Flow', () => {
     expect(res.body.sub).toBe('e2e_user_1');
   });
 
-  it('Step 10: healthCheck() returns true', async () => {
+  it('Step 10: LogoutAll → revokes all sessions', async () => {
+    const loginRes = await request(app)
+      .post('/auth/login')
+      .send({ userId: 'e2e_user_logoutall', roles: ['user'] })
+      .expect(200);
+
+    const freshToken = loginRes.body.accessToken;
+    const rawCookiesAll = loginRes.headers['set-cookie'];
+    const cookiesAll = Array.isArray(rawCookiesAll) ? rawCookiesAll : rawCookiesAll ? [rawCookiesAll] : [];
+    const freshRefreshCookie = cookiesAll.find((c: string) => c.startsWith('secureauth_refresh=')) ?? '';
+
+    const logoutAllRes = await request(app)
+      .post('/auth/logout/all')
+      .set('Authorization', `Bearer ${freshToken}`)
+      .set('Cookie', freshRefreshCookie)
+      .expect(200);
+
+    expect(logoutAllRes.body.success).toBe(true);
+
+    const protectedRes = await request(app)
+      .get('/api/profile')
+      .set('Authorization', `Bearer ${freshToken}`)
+      .expect(401);
+
+    expect(protectedRes.body.error.code).toBe('TOKEN_REVOKED');
+  });
+
+  it('Step 11: healthCheck() returns true', async () => {
     const healthy = await auth.healthCheck();
     expect(healthy).toBe(true);
   });

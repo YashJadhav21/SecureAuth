@@ -12,9 +12,9 @@ import { RefreshTokenService } from '../redis/refresh.js';
 import { RedisStore } from '../redis/store.js';
 import { RefreshTokenInvalidError } from 'secure-auth-core';
 
-process.env['USE_REDIS_MOCK'] = 'true';
+process.env['USE_REDIS_MOCK'] ??= 'true';
 
-const REDIS_URL = 'redis://localhost:6379';
+const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const store = new RedisStore(REDIS_URL);
 // Use a short grace period (2 seconds) for faster tests
 const service = new RefreshTokenService(store, 3600, 2);

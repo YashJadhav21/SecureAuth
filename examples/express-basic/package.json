@@ -1,0 +1,18 @@
+{
+  "name": "secureauth-express-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "secure-auth-server": "^1.0.1",
+    "express": "^4.18.0",
+    "cookie-parser": "^1.4.6"
+  },
+  "devDependencies": {
+    "tsx": "^4.7.0",
+    "@types/express": "^4.17.21"
+  }
+}
