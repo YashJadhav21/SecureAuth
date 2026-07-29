@@ -70,10 +70,28 @@ export const KEYS = {
  */
 export class RedisStore {
   private readonly client: Redis;
+  /**
+   * Resolves once the INITIAL connection is established; rejects if the
+   * initial connection fails after all retry attempts ('end' event).
+   *
+   * Commands issued before the first 'ready' event wait on this promise
+   * instead of failing with "stream isn't writeable". Once resolved it stays
+   * resolved, so later connection drops still fail fast per command
+   * (enableOfflineQueue: false).
+   */
+  private readonly initialReady: Promise<void>;
 
-  constructor(redisUrl: string) {
+  /**
+   * @param redisUrl - Redis connection URL (e.g. redis://localhost:6379).
+   * @param onError - Optional handler for ioredis 'error' events (failed
+   *   (re)connection attempts). Defaults to a no-op that prevents Node's
+   *   EventEmitter from throwing on unhandled 'error' events. Individual
+   *   command promises still reject regardless of this handler.
+   */
+  constructor(redisUrl: string, onError?: (err: Error) => void) {
     if (process.env['USE_REDIS_MOCK'] === 'true') {
       this.client = new RedisMock();
+      this.initialReady = Promise.resolve();
     } else {
       const options: RedisOptions = {
         maxRetriesPerRequest: 3,
@@ -84,7 +102,47 @@ export class RedisStore {
         },
       };
       this.client = new Redis(redisUrl, options);
+      this.client.on('error', onError ?? (() => {}));
+      this.initialReady = new Promise<void>((resolve, reject) => {
+        if (this.client.status === 'ready') {
+          resolve();
+          return;
+        }
+        const onReady = (): void => {
+          cleanup();
+          resolve();
+        };
+        // 'end' fires when the client gives up reconnecting (retryStrategy
+        // returned null) — the initial connection has definitively failed.
+        const onEnd = (): void => {
+          cleanup();
+          reject(
+            new Error(
+              'SecureAuth: initial Redis connection failed — Redis is unreachable',
+            ),
+          );
+        };
+        const cleanup = (): void => {
+          this.client.off('ready', onReady);
+          this.client.off('end', onEnd);
+        };
+        this.client.once('ready', onReady);
+        this.client.once('end', onEnd);
+      });
+      // Attach a no-op rejection handler immediately so a failed initial
+      // connection never surfaces as an unhandled rejection when no command
+      // is in flight. Awaiting callers still receive the rejection.
+      this.initialReady.catch(() => {});
     }
+  }
+
+  /**
+   * Waits for the INITIAL connection only. After the first successful
+   * connect this resolves immediately, preserving fail-fast behavior for
+   * later outages.
+   */
+  private async whenReady(): Promise<void> {
+    await this.initialReady;
   }
 
   // ─── Core String Operations ─────────────────────────────────────────────
@@ -96,6 +154,7 @@ export class RedisStore {
    * @param ttlSeconds - Optional TTL in seconds. If omitted, key does not expire.
    */
   async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    await this.whenReady();
     if (ttlSeconds !== undefined && ttlSeconds > 0) {
       await this.client.set(key, value, 'EX', ttlSeconds);
     } else {
@@ -108,6 +167,7 @@ export class RedisStore {
    * @returns The value, or null if the key does not exist.
    */
   async get(key: string): Promise<string | null> {
+    await this.whenReady();
     return this.client.get(key);
   }
 
@@ -116,12 +176,14 @@ export class RedisStore {
    * O(1) operation.
    */
   async exists(key: string): Promise<boolean> {
+    await this.whenReady();
     const result = await this.client.exists(key);
     return result === 1;
   }
 
   /** Deletes a key from Redis. */
   async delete(key: string): Promise<void> {
+    await this.whenReady();
     await this.client.del(key);
   }
 
@@ -154,18 +216,21 @@ export class RedisStore {
 
   /** Adds one or more members to a set. */
   async sadd(key: string, ...members: string[]): Promise<void> {
+    await this.whenReady();
     if (members.length === 0) return;
     await this.client.sadd(key, ...members);
   }
 
   /** Removes one or more members from a set. */
   async srem(key: string, ...members: string[]): Promise<void> {
+    await this.whenReady();
     if (members.length === 0) return;
     await this.client.srem(key, ...members);
   }
 
   /** Returns all members of a set. */
   async smembers(key: string): Promise<string[]> {
+    await this.whenReady();
     return this.client.smembers(key);
   }
 
@@ -177,17 +242,20 @@ export class RedisStore {
    * Scores are typically Unix timestamps in milliseconds.
    */
   async zadd(key: string, score: number, member: string): Promise<void> {
+    await this.whenReady();
     await this.client.zadd(key, score, member);
   }
 
   /** Removes one or more members from a sorted set. */
   async zrem(key: string, ...members: string[]): Promise<void> {
+    await this.whenReady();
     if (members.length === 0) return;
     await this.client.zrem(key, ...members);
   }
 
   /** Returns members from a sorted set by index range. */
   async zrange(key: string, start: number, stop: number): Promise<string[]> {
+    await this.whenReady();
     return this.client.zrange(key, start, stop);
   }
 
@@ -196,6 +264,7 @@ export class RedisStore {
    * O(1) operation.
    */
   async zcard(key: string): Promise<number> {
+    await this.whenReady();
     return this.client.zcard(key);
   }
 
@@ -208,6 +277,7 @@ export class RedisStore {
     min: number | '-inf',
     max: number | '+inf',
   ): Promise<void> {
+    await this.whenReady();
     await this.client.zremrangebyscore(key, min, max);
   }
 
@@ -216,6 +286,7 @@ export class RedisStore {
    * Returns true if the TTL was set, false if the key does not exist.
    */
   async expire(key: string, ttlSeconds: number): Promise<boolean> {
+    await this.whenReady();
     const result = await this.client.expire(key, ttlSeconds);
     return result === 1;
   }
@@ -225,6 +296,7 @@ export class RedisStore {
    * Mirrors Redis TTL semantics: -2 for missing keys, -1 for keys without expiry.
    */
   async ttl(key: string): Promise<number> {
+    await this.whenReady();
     return this.client.ttl(key);
   }
 
@@ -235,6 +307,7 @@ export class RedisStore {
    * code on large databases — it blocks the Redis event loop.
    */
   async keys(pattern: string): Promise<string[]> {
+    await this.whenReady();
     return this.client.keys(pattern);
   }
 
@@ -259,6 +332,7 @@ export class RedisStore {
     keys: string[],
     args: (string | number)[],
   ): Promise<unknown> {
+    await this.whenReady();
     return this.client.eval(
       script,
       keys.length,
@@ -280,6 +354,7 @@ export class RedisStore {
    */
   async ping(): Promise<boolean> {
     try {
+      await this.whenReady();
       const result = await this.client.ping();
       return result === 'PONG';
     } catch {
@@ -291,16 +366,19 @@ export class RedisStore {
 
   /** Sets a field in a hash to a value. */
   async hset(key: string, field: string, value: string): Promise<void> {
+    await this.whenReady();
     await this.client.hset(key, field, value);
   }
 
   /** Gets all fields and values of a hash. */
   async hgetall(key: string): Promise<Record<string, string>> {
+    await this.whenReady();
     return this.client.hgetall(key);
   }
 
   /** Removes one or more fields from a hash. */
   async hdel(key: string, ...fields: string[]): Promise<void> {
+    await this.whenReady();
     if (fields.length === 0) return;
     await this.client.hdel(key, ...fields);
   }
