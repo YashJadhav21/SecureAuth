@@ -1,6 +1,6 @@
 {
   "name": "secure-auth-core",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Shared types, errors, and utilities for the SecureAuth SDK",
   "type": "module",
   "main": "./dist/index.cjs",
